@@ -80,7 +80,7 @@ data class PlanDraft(
     val count get() = transports.size + lodgings.size + places.size + activities.size
 }
 
-data class ReceiptDraft(val merchant: String, val total: Double, val currency: String, val date: LocalDate?, val category: String, val notes: String)
+data class ReceiptDraft(val merchant: String, val total: Double, val currency: String, val date: LocalDate?, val category: String, val notes: String, val sourceFile: Int = 0)
 
 /** A file to analyse. */
 data class SourceFile(val path: String, val mimeType: String, val name: String)
@@ -223,6 +223,36 @@ class ClaudeService(private val settings: SettingsStore, private val repo: Trave
     // Document extraction: tickets, hotel confirmations, whole itineraries (images and PDFs)
     // ------------------------------------------------------------------------------------------
 
+    /** Content blocks for a set of PDFs/images, each preceded by "File i: name" so answers can cite it. */
+    private fun fileBlocks(files: List<SourceFile>): MutableList<ContentBlockParam> {
+        var totalBytes = 0L
+        val blocks = mutableListOf<ContentBlockParam>()
+        files.forEachIndexed { i, f ->
+            blocks += ContentBlockParam.ofText(TextBlockParam.builder().text("File $i: ${f.name}").build())
+            when {
+                f.mimeType == "application/pdf" -> {
+                    val bytes = java.io.File(f.path).readBytes()
+                    totalBytes += bytes.size
+                    blocks += ContentBlockParam.ofDocument(
+                        DocumentBlockParam.builder().source(Base64PdfSource.builder().data(Base64.encodeToString(bytes, Base64.NO_WRAP)).build()).build()
+                    )
+                }
+                f.mimeType.startsWith("image/") -> {
+                    val jpeg = ImageShrinker.toJpeg(f.path) ?: throw AiException("Couldn't read image ${f.name}")
+                    totalBytes += jpeg.size
+                    blocks += ContentBlockParam.ofImage(
+                        ImageBlockParam.builder().source(
+                            Base64ImageSource.builder().data(Base64.encodeToString(jpeg, Base64.NO_WRAP)).mediaType(Base64ImageSource.MediaType.IMAGE_JPEG).build()
+                        ).build()
+                    )
+                }
+                else -> throw AiException("${f.name}: only PDFs and images can be read.")
+            }
+        }
+        if (totalBytes > 22L * 1024 * 1024) throw AiException("Those files are too large to read in one go (max ~22 MB). Try fewer files at a time.")
+        return blocks
+    }
+
     /**
      * Reads any number of images / PDFs in one request and returns every flight, stay, place and
      * activity found, each tagged with the index of the file it came from. [tripStart]/[tripEnd]
@@ -233,31 +263,7 @@ class ClaudeService(private val settings: SettingsStore, private val repo: Trave
             if (files.isEmpty()) throw AiException("Add at least one file.")
             val s = settings.state.value
             val client = client(s)
-            var totalBytes = 0L
-            val blocks = mutableListOf<ContentBlockParam>()
-            files.forEachIndexed { i, f ->
-                blocks += ContentBlockParam.ofText(TextBlockParam.builder().text("File $i: ${f.name}").build())
-                when {
-                    f.mimeType == "application/pdf" -> {
-                        val bytes = java.io.File(f.path).readBytes()
-                        totalBytes += bytes.size
-                        blocks += ContentBlockParam.ofDocument(
-                            DocumentBlockParam.builder().source(Base64PdfSource.builder().data(Base64.encodeToString(bytes, Base64.NO_WRAP)).build()).build()
-                        )
-                    }
-                    f.mimeType.startsWith("image/") -> {
-                        val jpeg = ImageShrinker.toJpeg(f.path) ?: throw AiException("Couldn't read image ${f.name}")
-                        totalBytes += jpeg.size
-                        blocks += ContentBlockParam.ofImage(
-                            ImageBlockParam.builder().source(
-                                Base64ImageSource.builder().data(Base64.encodeToString(jpeg, Base64.NO_WRAP)).mediaType(Base64ImageSource.MediaType.IMAGE_JPEG).build()
-                            ).build()
-                        )
-                    }
-                    else -> throw AiException("${f.name}: only PDFs and images can be read.")
-                }
-            }
-            if (totalBytes > 22L * 1024 * 1024) throw AiException("Those files are too large to read in one go (max ~22 MB). Try fewer files at a time.")
+            val blocks = fileBlocks(files)
             val context = buildString {
                 append("Today is ${LocalDate.now()}.")
                 if (tripDestination.isNotBlank()) append(" The trip is to $tripDestination.")
@@ -287,32 +293,37 @@ class ClaudeService(private val settings: SettingsStore, private val repo: Trave
             }
         }
 
-    /** Reads a receipt photo/PDF: merchant, total, currency, date and category. */
-    suspend fun extractReceipt(file: SourceFile): ReceiptDraft = withContext(Dispatchers.IO) {
-        val s = settings.state.value
-        val client = client(s)
-        val block = if (file.mimeType == "application/pdf") ContentBlockParam.ofDocument(
-            DocumentBlockParam.builder().source(Base64PdfSource.builder().data(Base64.encodeToString(java.io.File(file.path).readBytes(), Base64.NO_WRAP)).build()).build()
-        ) else ContentBlockParam.ofImage(
-            ImageBlockParam.builder().source(
-                Base64ImageSource.builder().data(Base64.encodeToString(ImageShrinker.toJpeg(file.path) ?: throw AiException("Couldn't read that image"), Base64.NO_WRAP))
-                    .mediaType(Base64ImageSource.MediaType.IMAGE_JPEG).build()
-            ).build()
-        )
-        friendly {
-            val params = MessageCreateParams.builder()
-                .model(s.model)
-                .maxTokens(2000L)
-                .system("You read receipts and bills. Extract the final total actually paid (after tax/tip), its ISO-4217 currency code (infer from symbols, language and address if not printed), the merchant, the date, and the best category. Use \"\" or 0 when unknown; never guess amounts.")
-                .outputConfig(OutputConfig.builder().effort(OutputConfig.Effort.LOW).format(JsonOutputFormat.builder().schema(PlanSchema.receiptSchema).build()).build())
-                .addUserMessageOfContentBlockParams(listOf(block, ContentBlockParam.ofText(TextBlockParam.builder().text("Today is ${LocalDate.now()}.").build())))
-                .withFallbacks(s.model)
-                .build()
-            val response = client.messages().create(params)
-            response.checkRefusal()
-            PlanSchema.parseReceipt(response.text())
+    /**
+     * Reads receipts, invoices, bills, hotel folios or card statements (PDFs and/or photos) and returns
+     * one expense per purchase, each tagged with the file it came from.
+     */
+    suspend fun extractExpenses(files: List<SourceFile>, tripDestination: String = "", tripStart: LocalDate? = null, tripEnd: LocalDate? = null): List<ReceiptDraft> =
+        withContext(Dispatchers.IO) {
+            if (files.isEmpty()) throw AiException("Add at least one file.")
+            val s = settings.state.value
+            val client = client(s)
+            val blocks = fileBlocks(files)
+            blocks += ContentBlockParam.ofText(TextBlockParam.builder().text(buildString {
+                append("Today is ${LocalDate.now()}.")
+                if (tripDestination.isNotBlank()) append(" These are from a trip to $tripDestination")
+                if (tripStart != null) append(" (${tripStart}${tripEnd?.let { " to $it" } ?: ""}); dates without a year are in ${tripStart.year}")
+                append(". Extract the expenses from the ${files.size} file(s) above.")
+            }).build())
+            friendly {
+                val params = MessageCreateParams.builder()
+                    .model(s.model)
+                    .maxTokens(16000L)
+                    .system(EXPENSE_PROMPT)
+                    .outputConfig(OutputConfig.builder().effort(OutputConfig.Effort.MEDIUM).format(JsonOutputFormat.builder().schema(PlanSchema.expensesSchema).build()).build())
+                    .addUserMessageOfContentBlockParams(blocks)
+                    .withFallbacks(s.model)
+                    .build()
+                val response = client.messages().create(params)
+                response.checkRefusal()
+                if (response.stopReason().orElse(null) == StopReason.MAX_TOKENS) throw AiException("Too many expenses to read at once — try fewer pages per import.")
+                PlanSchema.parseExpenses(response.text(), files.size)
+            }
         }
-    }
 
     // ------------------------------------------------------------------------------------------
     // Journal story
@@ -353,6 +364,25 @@ class ClaudeService(private val settings: SettingsStore, private val repo: Trave
               free time, shows, meetings) into "activities" with a fitting single emoji.
             - Do not repeat flights or hotel stays as activities or places.
             - trip: overall destination (e.g. "Taipei, Taiwan") and first/last dates covered, if apparent.
+        """.trimIndent()
+
+        private val EXPENSE_PROMPT = """
+            You read travel receipts, invoices, bills, hotel folios, booking confirmations and card or bank statements
+            and turn them into expense entries for a trip budget. Rules:
+            - One entry per separate purchase. A single receipt or invoice is ONE entry with its final total
+              (after tax, service charge and tip) — never split it into line items.
+            - A statement, or a file containing several receipts, gives one entry per transaction / receipt.
+            - The same receipt appearing in several files counts once. Skip card payments, refunds, reversed or
+              cancelled charges, and refundable deposits.
+            - total: the amount actually charged, as a positive number in the currency printed for it.
+              currency: ISO 4217 code — infer from symbols, language and address (NT$ in Taiwan = TWD, ¥ in Japan = JPY,
+              ₹ = INR, € = EUR). If both a local amount and a card/home-currency amount are shown, use the local
+              amount and currency, and put the card amount in notes.
+            - date: purchase date yyyy-MM-dd (for a hotel folio, the check-out date).
+            - merchant: shop, restaurant, hotel, airline or company name. category: the best fit.
+              notes: a few words on what was bought (e.g. "Dinner for 2", "3 nights, breakfast incl.").
+            - source_file: the number of the file the entry came from ("File 0", "File 1", ...).
+            - Use "" or 0 when something is not shown. Never invent amounts, dates or merchants.
         """.trimIndent()
 
         private val STORY_PROMPT = """

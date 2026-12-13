@@ -2,9 +2,9 @@ package com.wanderlust.app.expenses
 
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -96,6 +96,9 @@ fun ExpensesTab(f: TripFull, nav: NavHostController) {
     val days = tripLengthDays(f.trip.startDate, f.trip.endDate).coerceAtLeast(1)
 
     Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        androidx.compose.material3.FilledTonalButton(onClick = { nav.navigate(Routes.expenseImport(f.trip.id)) }, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.AutoAwesome, null); Spacer(Modifier.width(8.dp)); Text("Import receipts & bills (PDF / photos)")
+        }
         GlassCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(18.dp)) {
                 SmallLabel("Spent so far")
@@ -132,7 +135,7 @@ fun ExpensesTab(f: TripFull, nav: NavHostController) {
                 }
             }
         }
-        if (f.expenses.isEmpty()) EmptyState("💸", "No expenses yet", "Track what you spend — snap a receipt and AI fills in the amount, currency and category.")
+        if (f.expenses.isEmpty()) EmptyState("💸", "No expenses yet", "Upload receipt PDFs or photos and AI fills in the amount, currency, date and category — or tap + to add one by hand.")
         f.expenses.groupBy { it.date }.toSortedMap(compareByDescending { it }).forEach { (date, list) ->
             Row { SmallLabel(date.format(dayFmt), Modifier.weight(1f)); Text(ExchangeRates.format(list.filter { it.homeCurrency == home }.sumOf { it.amountHome }, home), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             list.forEach { e -> ExpenseRow(e) { nav.navigate(Routes.expense(f.trip.id, e.id)) } }
@@ -219,7 +222,8 @@ fun ExpenseEditor(nav: NavHostController, tripId: Long, id: Long) {
         } else rateNote = "No exchange rate available offline — enter the $home amount yourself"
     }
 
-    val receiptPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+    var extras by remember { mutableStateOf<Pair<List<com.wanderlust.app.ai.ReceiptDraft>, SourceFile>?>(null) }
+    val receiptPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             val stored = app.files.import(uri, "attachments") ?: return@launch
             ex.receiptPath?.let { File(it).delete() }
@@ -227,19 +231,49 @@ fun ExpenseEditor(nav: NavHostController, tripId: Long, id: Long) {
             if (settings.aiEnabled) {
                 scanning = true
                 try {
-                    val r = app.ai.extractReceipt(SourceFile(stored.path, stored.mimeType, stored.name))
+                    val trip = app.repo.trip(tripId)
+                    val source = SourceFile(stored.path, stored.mimeType, stored.name)
+                    val found = app.ai.extractExpenses(listOf(source), trip?.destination.orEmpty(), trip?.startDate, trip?.endDate)
+                    val r = found.firstOrNull() ?: throw AiException("No amount found in that file — please fill it in yourself.")
+                    if (found.size > 1) extras = found.drop(1) to source
                     e = e!!.copy(
                         title = r.merchant.ifBlank { ex.title }, category = r.category,
                         currency = r.currency.takeIf { it.length == 3 } ?: ex.currency, date = r.date ?: ex.date,
                         notes = listOf(ex.notes, r.notes).filter { it.isNotBlank() }.joinToString("\n"),
                     )
                     if (r.total > 0) amountText = "%.2f".format(r.total).trimEnd('0').trimEnd('.')
-                    Toast.makeText(context, "Read your receipt ✨ — please double-check", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Filled in from your file ✨ — please double-check", Toast.LENGTH_SHORT).show()
                 } catch (err: AiException) {
                     Toast.makeText(context, err.message, Toast.LENGTH_LONG).show()
                 } finally { scanning = false }
             }
         }
+    }
+
+    extras?.let { (more, source) ->
+        AlertDialog(
+            onDismissRequest = { extras = null },
+            title = { Text("${more.size} more expense${if (more.size == 1) "" else "s"} in this file") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    more.forEach { d -> Text("${ExpenseCategory.of(d.category).emoji}  ${d.merchant.ifBlank { "Expense" }} · ${ExchangeRates.format(d.total, ExpenseSaver.currencyOf(d, home))}") }
+                    Text("Add them to this trip as separate expenses?", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    extras = null
+                    app.appScope.launch {
+                        val r = ExpenseSaver.save(app, tripId, more, listOf(source), copyAll = true)
+                        withContext(Dispatchers.Main) {
+                            Toast.makeText(context, "Added ${r.saved} more expense${if (r.saved == 1) "" else "s"}" +
+                                if (r.skipped > 0) " (${r.skipped} skipped: no exchange rate offline)" else "", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }) { Text("Add them") }
+            },
+            dismissButton = { TextButton(onClick = { extras = null }) { Text("No thanks") } },
+        )
     }
 
     val amount = amountText.toDoubleOrNull()
@@ -258,15 +292,23 @@ fun ExpenseEditor(nav: NavHostController, tripId: Long, id: Long) {
         GlassCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    FilledTonalButton(onClick = { receiptPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = !scanning) {
+                    FilledTonalButton(onClick = { receiptPicker.launch(arrayOf("application/pdf", "image/*")) }, enabled = !scanning) {
                         if (scanning) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Icon(if (settings.aiEnabled) Icons.Default.AutoAwesome else Icons.Default.AddPhotoAlternate, null)
-                        Spacer(Modifier.width(6.dp)); Text(if (settings.aiEnabled) "Scan receipt (AI)" else "Attach receipt")
+                        Spacer(Modifier.width(6.dp)); Text(if (settings.aiEnabled) "Scan receipt / PDF (AI)" else "Attach receipt / PDF")
                     }
                     if (scanning) Text("Reading…", fontSize = 13.sp)
                 }
                 ex.receiptPath?.let { path ->
-                    AsyncImage(File(path), "Receipt", contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxWidth().height(140.dp).clip(RoundedCornerShape(14.dp)))
+                    if (path.endsWith(".pdf", ignoreCase = true)) {
+                        androidx.compose.material3.AssistChip(
+                            onClick = { app.files.open(context, path, "application/pdf") },
+                            label = { Text("📄 Receipt PDF — tap to open") },
+                        )
+                    } else {
+                        AsyncImage(File(path), "Receipt", contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxWidth().height(140.dp).clip(RoundedCornerShape(14.dp))
+                                .clickable { app.files.open(context, path, "image/*") })
+                    }
                 }
             }
         }
