@@ -66,6 +66,7 @@ object Routes {
     fun journal(tripId: Long, id: Long = 0) = "journal/$tripId/$id"
     fun itinerary(tripId: Long) = "itinerary/$tripId"
     fun expense(tripId: Long, id: Long = 0) = "expense/$tripId/$id"
+    fun expenseImport(tripId: Long) = "expenseImport/$tripId"
     fun summary(tripId: Long) = "summary/$tripId"
     fun scan(tripId: Long = 0, mode: String = "bookings") = "$SCAN?tripId=$tripId&mode=$mode"
 }
@@ -153,6 +154,9 @@ fun WanderlustNavHost(shared: SharedPayload?, onSharedConsumed: () -> Unit, open
                 }
                 composable("itinerary/{tripId}", arguments = listOf(navArgument("tripId") { type = NavType.LongType })) {
                     VisualItineraryScreen(nav, it.arguments!!.getLong("tripId"))
+                }
+                composable("expenseImport/{tripId}", arguments = listOf(navArgument("tripId") { type = NavType.LongType })) {
+                    com.wanderlust.app.expenses.ExpenseImportScreen(nav, it.arguments!!.getLong("tripId"))
                 }
                 composable("summary/{tripId}", arguments = listOf(navArgument("tripId") { type = NavType.LongType })) {
                     JournalSummaryScreen(nav, it.arguments!!.getLong("tripId"))

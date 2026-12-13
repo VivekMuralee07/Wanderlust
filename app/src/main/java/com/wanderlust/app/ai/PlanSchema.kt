@@ -85,22 +85,32 @@ object PlanSchema {
         root.forEach { (k, v) -> putAdditionalProperty(k, JsonValue.from(v)) }
     }.build()
 
-    val receiptSchema: JsonOutputFormat.Schema = JsonOutputFormat.Schema.builder().apply {
+    val expensesSchema: JsonOutputFormat.Schema = JsonOutputFormat.Schema.builder().apply {
         obj(mapOf(
-            "merchant" to str("Shop / restaurant name"),
-            "total" to mapOf("type" to "number", "description" to "Total paid"),
-            "currency" to str("ISO 4217 code, e.g. TWD"),
-            "date" to str("yyyy-MM-dd or empty"),
-            "category" to enumOf(com.wanderlust.app.data.ExpenseCategory.entries.map { it.name }),
-            "notes" to str("Very short: what was bought"),
+            "expenses" to arrayOf(obj(mapOf(
+                "source_file" to sourceFile,
+                "merchant" to str("Shop / restaurant / hotel / company"),
+                "total" to mapOf("type" to "number", "description" to "Total charged, positive"),
+                "currency" to str("ISO 4217 code, e.g. TWD"),
+                "date" to str("yyyy-MM-dd or empty"),
+                "category" to enumOf(com.wanderlust.app.data.ExpenseCategory.entries.map { it.name }),
+                "notes" to str("A few words: what was bought"),
+            ))),
         )).forEach { (k, v) -> putAdditionalProperty(k, JsonValue.from(v)) }
     }.build()
 
-    fun parseReceipt(raw: String): ReceiptDraft {
+    fun parseExpenses(raw: String, fileCount: Int): List<ReceiptDraft> {
         val o = runCatching { JSONObject(raw.substring(raw.indexOf('{'), raw.lastIndexOf('}') + 1)) }
-            .getOrElse { throw AiException("Couldn't read that receipt.") }
-        return ReceiptDraft(o.s("merchant"), o.optDouble("total", 0.0).takeIf { !it.isNaN() } ?: 0.0, o.s("currency").uppercase(),
-            date(o.s("date")), com.wanderlust.app.data.ExpenseCategory.of(o.s("category")).name, o.s("notes"))
+            .getOrElse { throw AiException("Couldn't read the expenses from those files.") }
+        return o.list("expenses").mapNotNull { e ->
+            val total = e.optDouble("total", 0.0).takeIf { !it.isNaN() } ?: 0.0
+            if (total <= 0) return@mapNotNull null
+            ReceiptDraft(
+                merchant = e.s("merchant"), total = total, currency = e.s("currency").uppercase().take(3),
+                date = date(e.s("date")), category = com.wanderlust.app.data.ExpenseCategory.of(e.s("category")).name, notes = e.s("notes"),
+                sourceFile = e.optInt("source_file", 0).coerceIn(0, (fileCount - 1).coerceAtLeast(0)),
+            )
+        }
     }
 
     private fun JSONObject.s(k: String) = optString(k, "").takeIf { it != "null" }?.trim() ?: ""
