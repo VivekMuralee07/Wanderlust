@@ -34,7 +34,7 @@ data class DayWeather(
 }
 
 /** Weather at one location on one day, and which planned places are there. */
-data class Spot(val label: String, val weather: DayWeather, val places: List<String> = emptyList())
+data class Spot(val label: String, val weather: DayWeather, val places: List<String> = emptyList(), val placeIds: List<Long> = emptyList())
 
 /**
  * Weather for the trip: [days] = the main location each day, [places] = each planned place on its day,
@@ -90,17 +90,44 @@ object Weather {
             else p.city.takeIf { it.isNotBlank() }?.let { c -> geo.locate(listOf(c, p.countryName.ifBlank { t.destination }).filter { it.isNotBlank() }.joinToString(", "), fallback = c) }
             if (loc != null) placeLocs[p.id] = loc
         }
-        val series = (dayLocations.values + placeLocs.values).distinctBy(::key).associate { l -> key(l) to runCatching { fetch(l, from, end) }.getOrDefault(emptyMap()) }
+        // One point per city: every place in "Kaohsiung" (and the hotel there) uses the same coordinates, so the
+        // city chip, each place's badge and the day strip all show the same numbers. Without this, two places a
+        // few km apart can fall in different forecast grid cells and "Kaohsiung" shows two temperatures.
+        val canonical = linkedMapOf<String, DayLocation>()
+        full.places.filter { it.id in placeLocs }.sortedBy { it.visitAt }.forEach { p ->
+            val k = cityKey(p.city.ifBlank { placeLocs.getValue(p.id).label })
+            if (k.isNotBlank()) canonical.putIfAbsent(k, placeLocs.getValue(p.id))
+        }
+        dayLocations.values.forEach { l -> cityKey(l.label).takeIf { it.isNotBlank() }?.let { canonical.putIfAbsent(it, l) } }
+        // (only within ~30 km, in case two different towns share a name)
+        fun same(l: DayLocation, city: String = l.label) =
+            canonical[cityKey(city)]?.takeIf { PlaceLocator.distanceKm(it, l) <= 30 }?.copy(label = l.label) ?: l
+        full.places.filter { it.id in placeLocs }.forEach { p -> placeLocs[p.id] = same(placeLocs.getValue(p.id), p.city.ifBlank { placeLocs.getValue(p.id).label }) }
+        val days = dayLocations.mapValues { (_, l) -> same(l) }
+
+        val series = (days.values + placeLocs.values).distinctBy(::key).associate { l -> key(l) to runCatching { fetch(l, from, end) }.getOrDefault(emptyMap()) }
         val lookup: (DayLocation, LocalDate) -> DayWeather? = { l, d -> series[key(l)]?.get(d) }
 
+        val spots = buildSpots(full, dates, placeLocs, days, lookup)
+        // a place's badge shows its spot's weather; the day's headline is the spot for that day's main city
+        val placeWeather = spots.values.flatten().flatMap { s -> s.placeIds.map { it to s.weather } }.toMap()
         TripWeather(
-            days = dayLocations.mapNotNull { (d, l) -> lookup(l, d)?.copy(place = l.label)?.let { d to it } }.toMap(),
-            places = placeLocs.mapNotNull { (id, l) ->
-                val d = full.places.first { it.id == id }.visitAt!!.toLocalDate()
-                lookup(l, d)?.copy(place = l.label)?.let { id to it }
+            days = days.mapNotNull { (d, l) ->
+                val main = spots[d]?.let { list -> list.firstOrNull { cityKey(it.label) == cityKey(l.label) } ?: list.maxByOrNull { it.places.size } }
+                (main?.weather ?: lookup(l, d)?.copy(place = l.label))?.let { d to it }
             }.toMap(),
-            spots = buildSpots(full, dates, placeLocs, dayLocations, lookup),
+            places = placeLocs.mapNotNull { (id, l) ->
+                (placeWeather[id] ?: lookup(l, full.places.first { it.id == id }.visitAt!!.toLocalDate())?.copy(place = l.label))?.let { id to it }
+            }.toMap(),
+            spots = spots,
         )
+    }
+
+    /** "Kaohsiung City", "kaohsiung", "Kaohsiung" → one key per city ("高雄市" → "高雄"), so variants share a spot. */
+    internal fun cityKey(city: String): String {
+        var k = java.text.Normalizer.normalize(city.trim().lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
+        k = k.replace(Regex("\\s+(city|district|county|prefecture|municipality|shi|ku|qu)$"), "").replace(Regex("[市區区県縣]$"), "")
+        return k.replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
     }
 
     /**
@@ -125,7 +152,7 @@ object Weather {
                 val groups = mutableListOf<MutableList<com.wanderlust.app.data.Place>>()
                 todays.forEach { p ->
                     val l = placeLocs.getValue(p.id)
-                    val g = groups.firstOrNull { g -> p.city.isNotBlank() && g.any { it.city.equals(p.city, ignoreCase = true) } }
+                    val g = groups.firstOrNull { g -> p.city.isNotBlank() && g.any { cityKey(it.city) == cityKey(p.city) } }
                         ?: groups.firstOrNull { g -> g.none { it.city.isNotBlank() && p.city.isNotBlank() } && distanceKm(placeLocs.getValue(g.first().id), l) < 15 }
                     if (g != null) g += p else groups += mutableListOf(p)
                 }
@@ -134,7 +161,7 @@ object Weather {
                     // name the spot after its city, or the place itself when the city is unknown
                     val label = group.map { it.city }.filter { it.isNotBlank() }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
                         ?: l.label.ifBlank { group.first().name }
-                    lookup(l, d)?.let { w -> Spot(label, w.copy(place = label), group.map { it.name }) }
+                    lookup(l, d)?.let { w -> Spot(label, w.copy(place = label), group.map { it.name }, group.map { it.id }) }
                 }
             }
         }.filterValues { it.isNotEmpty() }
@@ -183,7 +210,11 @@ object Weather {
         return out
     }
 
+    /** Test hook: replaces the forecast download for one location. */
+    @Volatile internal var fetchOverride: ((DayLocation, LocalDate, LocalDate) -> Map<LocalDate, DayWeather>)? = null
+
     private fun fetch(l: DayLocation, from: LocalDate, end: LocalDate): Map<LocalDate, DayWeather> {
+        fetchOverride?.let { return it(l, from, end) }
         val cacheKey = "${(l.lat * 10).roundToInt()},${(l.lon * 10).roundToInt()}-$from-$end"
         weatherCache[cacheKey]?.let { (at, m) -> if (System.currentTimeMillis() - at < 3 * 3600_000L) return m }
         val result = mutableMapOf<LocalDate, DayWeather>()

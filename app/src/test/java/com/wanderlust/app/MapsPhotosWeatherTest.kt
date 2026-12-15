@@ -146,3 +146,38 @@ class MapsPhotosWeatherTest {
         assertEquals("Taipei", locs.getValue(day).label)
     }
 }
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class OneWeatherPerCityTest {
+    private val ctx get() = ApplicationProvider.getApplicationContext<WanderlustApp>()
+
+    @Test fun kaohsiungShowsOneTemperaturePerDay() = runBlocking {
+        val d22 = LocalDate.now().plusDays(7)
+        val trip = Trip(id = 1, name = "Taiwan", destination = "Taiwan", startDate = d22, endDate = d22.plusDays(1))
+        // three Kaohsiung stops in different ~10 km forecast cells, with the city written two ways
+        val places = listOf(
+            Place(id = 1, tripId = 1, name = "Pier-2 Art Center", city = "Kaohsiung", latitude = 22.6203, longitude = 120.2819, visitAt = d22.atTime(10, 0)),
+            Place(id = 2, tripId = 1, name = "Lotus Pond", city = "Kaohsiung City", latitude = 22.6817, longitude = 120.2943, visitAt = d22.atTime(14, 0)),
+            Place(id = 3, tripId = 1, name = "Cijin Island", city = "Kaohsiung", latitude = 22.6125, longitude = 120.2669, visitAt = d22.plusDays(1).atTime(10, 0)),
+            Place(id = 4, tripId = 1, name = "Dragon Tiger Pagodas", city = "Kaohsiung", latitude = 22.6810, longitude = 120.2950, visitAt = d22.plusDays(1).atTime(15, 0)),
+        )
+        // fake forecast: a different temperature in every grid cell, so any mix-up shows
+        Weather.fetchOverride = { l, from, end ->
+            generateSequence(from) { it.plusDays(1) }.takeWhile { !it.isAfter(end) }
+                .associateWith { d -> com.wanderlust.app.weather.DayWeather(d, 1, 20 + l.lat * 10 % 7, 15.0, 10, false) }
+        }
+        try {
+            val w = Weather.forTrip(ctx, TripFull(trip, places = places))
+            for (d in listOf(d22, d22.plusDays(1))) {
+                val spots = w.spotsOn(d)
+                assertEquals("one Kaohsiung spot on $d", 1, spots.size)
+                val t = spots[0].weather.maxC
+                // every place badge and the day's headline agree with the chip
+                places.filter { it.visitAt!!.toLocalDate() == d }.forEach { assertEquals(t, w.places.getValue(it.id).maxC, 0.0) }
+                assertEquals(t, w.days.getValue(d).maxC, 0.0)
+            }
+            assertEquals(Weather.cityKey("Kaohsiung City"), Weather.cityKey("kaohsiung"))
+        } finally { Weather.fetchOverride = null }
+    }
+}
