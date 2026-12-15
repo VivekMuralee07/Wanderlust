@@ -106,6 +106,17 @@ fun SettingsScreen(nav: NavHostController) {
                 }
             }
 
+            SmallLabel("Travel documents")
+            GlassCard(Modifier.fillMaxWidth(), onClick = { nav.navigate(com.wanderlust.app.ui.Routes.VAULT) }) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("🛂", fontSize = 26.sp)
+                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                        Text("Document vault")
+                        Text("Passports, visas, insurance — with expiry alerts", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+
             SmallLabel("Appearance")
             AppearanceCard()
 

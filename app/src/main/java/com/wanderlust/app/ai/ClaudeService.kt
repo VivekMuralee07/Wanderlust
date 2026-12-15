@@ -80,6 +80,8 @@ data class PlanDraft(
     val count get() = transports.size + lodgings.size + places.size + activities.size
 }
 
+data class PackingSuggestion(val list: String, val name: String, val why: String = "")
+
 data class ReceiptDraft(val merchant: String, val total: Double, val currency: String, val date: LocalDate?, val category: String, val notes: String, val sourceFile: Int = 0)
 
 /**
@@ -357,6 +359,38 @@ class ClaudeService(private val settings: SettingsStore, private val repo: Trave
         }
 
     // ------------------------------------------------------------------------------------------
+    // Packing list
+    // ------------------------------------------------------------------------------------------
+
+    /** A packing list tailored to the trip: destination, dates, weather, planned activities and bookings. */
+    suspend fun packingList(full: com.wanderlust.app.data.TripFull, weatherSummary: String): List<PackingSuggestion> = withContext(Dispatchers.IO) {
+        val s = settings.state.value
+        val client = client(s)
+        val t = full.trip
+        val brief = buildString {
+            appendLine(ItineraryBuilder.asText(full))
+            appendLine("Trip length: ${com.wanderlust.app.domain.tripLengthDays(t.startDate, t.endDate)} days.")
+            if (s.homeCity.isNotBlank()) appendLine("Traveler lives in: ${s.homeCity}.")
+            appendLine("Traveler's phone region: ${java.util.Locale.getDefault().displayCountry}.")
+            if (weatherSummary.isNotBlank()) appendLine("Weather (forecast, or typical for these dates):\n$weatherSummary")
+            if (full.checklist.isNotEmpty()) appendLine("Already on the list (don't repeat): " + full.checklist.joinToString { it.name })
+        }
+        friendly {
+            val params = MessageCreateParams.builder()
+                .model(s.model)
+                .maxTokens(8000L)
+                .system(PACKING_PROMPT)
+                .outputConfig(OutputConfig.builder().effort(OutputConfig.Effort.LOW).format(JsonOutputFormat.builder().schema(PlanSchema.packingSchema).build()).build())
+                .addUserMessage(brief)
+                .withFallbacks(s.model)
+                .build()
+            val response = client.messages().create(params)
+            response.checkRefusal()
+            PlanSchema.parsePacking(response.text())
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------
     // Journal story
     // ------------------------------------------------------------------------------------------
 
@@ -381,6 +415,15 @@ class ClaudeService(private val settings: SettingsStore, private val repo: Trave
     }
 
     companion object {
+        private val PACKING_PROMPT = """
+            You write packing lists for a travel app. Given a trip's destination, dates, weather, itinerary and bookings,
+            list what this traveler should pack or do before leaving — specific to THIS trip: the weather (rain gear, layers,
+            sun protection), planned activities (hiking boots for hikes, swimwear for beaches, modest clothes for temples),
+            the destination's plug type, documents the bookings imply (passport for international flights, visa/e-visa or
+            travel insurance where relevant), and to-dos such as offline maps, an eSIM, notifying the bank or currency.
+            Scale clothing to the trip length. Keep names short. 20–40 items. Skip anything already on their list.
+        """.trimIndent()
+
         private val PLAN_PROMPT = """
             You read travel documents — flight e-tickets, boarding passes, train/bus/ferry tickets, hotel and
             rental confirmations, and full trip itineraries from travel agents or tour operators — and extract

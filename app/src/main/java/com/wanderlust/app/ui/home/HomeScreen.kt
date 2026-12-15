@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material.icons.filled.ConfirmationNumber
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.Directions
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -437,7 +438,10 @@ private fun TodayHero(trip: Trip, nav: NavHostController) {
                 TodayAction(Icons.Default.Payments, "Expense") { nav.navigate(Routes.expense(trip.id)) }
                 TodayAction(Icons.Default.EditNote, "Journal") { nav.navigate(Routes.journal(trip.id)) }
                 TodayAction(Icons.Default.ConfirmationNumber, "Tickets") { nav.navigate(Routes.trip(trip.id, "BOOKINGS")) }
-                TodayAction(Icons.Default.Map, "Plan") { nav.navigate(Routes.trip(trip.id, "PLAN")) }
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                val go = next ?: events.firstOrNull { it.time == null }
+                if (go != null) TodayAction(Icons.Default.Directions, "Go") { com.wanderlust.app.domain.Directions.navigate(ctx, go, f.places, trip.destination) }
+                else TodayAction(Icons.Default.Map, "Plan") { nav.navigate(Routes.trip(trip.id, "PLAN")) }
             }
         }
     }

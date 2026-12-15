@@ -1,0 +1,122 @@
+# code;plug types;voltage;emergency numbers;driving side (L/R);tipping
+US;A,B;120;911;R;15–20% at restaurants; also tip taxis, bars and hotel staff
+CA;A,B;120;911;R;15–20% at restaurants; also tip taxis and bars
+MX;A,B;127;911;R;10–15% at restaurants
+BR;C,N;127/220;190 police · 192 ambulance · 193 fire;R;10% service is usually on the bill
+AR;C,I;220;911;R;About 10% at restaurants
+CL;C,L;220;133 police · 131 ambulance · 132 fire;R;10% is usually suggested on the bill
+PE;A,C;220;105 police · 106 ambulance · 116 fire;R;About 10% at restaurants
+CO;A,B;110;123;R;10% service is often added (“propina voluntaria”)
+CR;A,B;120;911;R;10% service is included by law
+CU;A,B,C,L;110/220;106 police · 104 ambulance · 105 fire;R;About 10% is appreciated
+EC;A,B;120;911;R;10% service is usually included
+BO;A,C;230;110 police · 118 ambulance · 119 fire;R;5–10%
+UY;C,F,L;230;911;R;About 10%
+PY;C;220;911;R;About 10%
+PA;A,B;120;911;R;About 10%
+GT;A,B;120;110 police · 122 ambulance/fire;R;About 10%
+DO;A,B;120;911;R;10% service is added; a little extra is common
+JM;A,B;110;119 police · 110 ambulance/fire;L;10–15%
+BS;A,B;120;911;L;About 15%
+BB;A,B;115;211 police · 511 ambulance · 311 fire;L;10–15%
+TT;A,B;115;999 police · 990 ambulance/fire;L;10–15%
+GB;G;230;999 or 112;L;10–12.5% if service isn’t already added
+IE;G;230;112 or 999;L;About 10% at restaurants
+FR;C,E;230;112;R;Service is included; round up or leave a few euros
+DE;C,F;230;112 (police 110);R;Round up 5–10%
+ES;C,F;230;112;R;Not expected; round up or 5–10%
+PT;C,F;230;112;R;5–10% is appreciated
+IT;C,F,L;230;112;R;A cover charge (coperto) is common; round up
+NL;C,F;230;112;R;Round up 5–10%
+BE;C,E;230;112;R;Service is included; round up
+LU;C,F;230;112;R;Service is included; round up
+CH;C,J;230;112 (police 117 · ambulance 144);R;Service is included; round up
+AT;C,F;230;112;R;Round up 5–10%
+LI;C,J;230;112;R;Service is included
+MC;C,D,E,F;230;112;R;Service is included
+AD;C,F;230;112;R;Service is included
+DK;C,E,F,K;230;112;R;Service is included; not expected
+SE;C,F;230;112;R;Not expected; rounding up is fine
+NO;C,F;230;112 police · 113 ambulance · 110 fire;R;Not expected; rounding up is fine
+FI;C,F;230;112;R;Not expected
+IS;C,F;230;112;R;Not expected
+PL;C,E;230;112;R;About 10% at restaurants
+CZ;C,E;230;112;R;About 10% at restaurants
+SK;C,E;230;112;R;About 10%
+HU;C,F;230;112;R;10–15% — check the bill for a service charge
+GR;C,F;230;112;R;Round up or 5–10%
+HR;C,F;230;112;R;About 10%
+SI;C,F;230;112;R;Round up
+RO;C,F;230;112;R;About 10%
+BG;C,F;230;112;R;About 10%
+RS;C,F;230;112 (police 192 · ambulance 194);R;About 10%
+ME;C,F;230;112;R;About 10%
+AL;C,F;230;112 (police 129 · ambulance 127);R;About 10%
+MK;C,F;230;112;R;About 10%
+BA;C,F;230;112 (police 122 · ambulance 124);R;About 10%
+MD;C,F;230;112;R;About 10%
+EE;C,F;230;112;R;Not expected; about 10% for good service
+LV;C,F;230;112;R;About 10%
+LT;C,F;230;112;R;About 10%
+UA;C,F;230;112;R;About 10%
+TR;C,F;230;112;R;5–10% at restaurants
+CY;G;230;112;L;About 10% if not included
+MT;G;230;112;L;5–10%
+GE;C,F;220;112;R;About 10% (often added)
+AM;C,F;230;112;R;About 10%
+AZ;C,F;220;112 (police 102 · ambulance 103);R;About 10%
+KZ;C,F;220;112 (police 102 · ambulance 103);R;About 10%
+UZ;C,F;220;102 police · 103 ambulance · 101 fire;R;About 10%
+MN;C,E;230;102 police · 103 ambulance · 101 fire;R;About 10%
+JP;A,B;100;110 police · 119 ambulance/fire;L;Not expected — it can even seem rude
+KR;C,F;220;112 police · 119 ambulance/fire;R;Not expected
+CN;A,C,I;220;110 police · 120 ambulance · 119 fire;R;Not expected
+HK;G;220;999;L;A 10% service charge is usually added
+MO;G;220;999;L;A 10% service charge is usually added
+TW;A,B;110;110 police · 119 ambulance/fire;R;Not expected; restaurants often add 10%
+SG;G;230;999 police · 995 ambulance/fire;L;Not expected; 10% service is added
+MY;G;240;999;L;Not expected; a service charge is often added
+TH;A,B,C,O;230;191 police · 1669 ambulance · 1155 tourist police;L;Round up, or 20–50 baht at restaurants
+VN;A,C;220;113 police · 115 ambulance · 114 fire;R;Not expected, but appreciated
+KH;A,C,G;230;117 police · 119 ambulance · 118 fire;R;Appreciated: about 10% or $1–2
+LA;A,B,C,E,F;230;1191 police · 1195 ambulance · 1190 fire;R;Not expected
+MM;C,D,F,G;230;199;R;Not expected
+ID;C,F;230;110 police · 118 ambulance · 113 fire;L;5–10% if there’s no service charge
+PH;A,B,C;220;911;R;About 10% if service isn’t included
+IN;C,D,M;230;112;L;About 10% at restaurants
+LK;D,G;230;119 police · 1990 ambulance · 110 fire;L;About 10% (a service charge is often added)
+NP;C,D,M;230;100 police · 102 ambulance · 101 fire;L;About 10%
+BD;C,D,G,K;220;999;L;About 10%
+PK;C,D;230;15 police · 1122 rescue;L;About 10%
+MV;C,D,G,J,K,L;230;119 police · 102 ambulance · 118 fire;L;10% service is added
+AE;G;230;999 police · 998 ambulance · 997 fire;R;10–15% if not included
+QA;D,G;240;999;R;About 10%
+SA;A,B,G;230;911;R;About 10%
+OM;C,G;240;9999;R;About 10%
+BH;G;230;999;R;About 10%
+KW;C,G;240;112;R;About 10%
+JO;B,C,D,F,G,J;230;911;R;About 10%
+LB;A,B,C,D,G;230;112 police · 140 ambulance · 175 fire;R;10–15%
+IL;C,H;230;100 police · 101 ambulance · 102 fire;R;10–15%
+EG;C,F;220;122 police · 123 ambulance · 180 fire · 126 tourist police;R;About 10%, plus small tips for help
+MA;C,E;220;19 police · 15 ambulance/fire;R;About 10%
+TN;C,E;230;197 police · 190 ambulance · 198 fire;R;About 10%
+ZA;C,D,M,N;230;10111 police · 10177 ambulance · 112 from mobiles;L;10–15%
+KE;G;240;999 or 112;L;About 10%
+TZ;D,G;230;112;L;About 10%
+UG;G;240;999 or 112;L;About 10%
+RW;C,J;230;112;R;About 10%
+ET;C,E,F,L;220;911 police · 907 ambulance;R;About 10%
+NG;D,G;230;112;R;About 10%
+GH;D,G;230;112;R;About 10%
+SN;C,D,E,K;230;17 police · 15 ambulance · 18 fire;R;About 10%
+MU;C,G;230;999 police · 114 ambulance · 115 fire;L;About 10%
+SC;G;240;999;L;About 10% (often added)
+NA;D,M;220;10111 police;L;About 10%
+BW;D,G;230;999 police · 997 ambulance;L;About 10%
+ZW;D,G;220;995 police · 994 ambulance;L;About 10%
+ZM;C,D,G;230;999;L;About 10%
+MG;C,D,E,J,K;220;117 police · 118 fire;R;About 10%
+AU;I;230;000;L;Not expected; 10% for great service
+NZ;I;230;111;L;Not expected
+FJ;I;240;911;L;Not expected

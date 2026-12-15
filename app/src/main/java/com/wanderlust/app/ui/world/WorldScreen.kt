@@ -77,7 +77,7 @@ import java.time.temporal.ChronoUnit
 /** World view (AdventureLog's world travel + stats): map of every place, countries visited and totals. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun WorldScreen(@Suppress("UNUSED_PARAMETER") nav: NavHostController) {
+fun WorldScreen(nav: NavHostController) {
     val app = LocalApp.current
     val trips by app.repo.trips.collectAsState(initial = emptyList())
     val places by app.repo.allPlaces.collectAsState(initial = emptyList())
@@ -122,6 +122,16 @@ fun WorldScreen(@Suppress("UNUSED_PARAMETER") nav: NavHostController) {
                 StatTile("${byType[TransportType.PLANE] ?: 0}", "Flights", Modifier.weight(1f), Sky)
                 StatTile("${(byType - TransportType.PLANE).values.sum()}", "Other rides", Modifier.weight(1f), Violet)
                 StatTile("$nights", "Hotel nights", Modifier.weight(1f), Gold)
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.padding(horizontal = 20.dp).fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
+                .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Violet, Coral)))
+                .clickable { nav.navigate(com.wanderlust.app.ui.Routes.STATS) }.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("📊", fontSize = 30.sp)
+                Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                    Text("Your year in travel", fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color.White)
+                    Text("Kilometres flown, nights away, countries — as a card to share", fontSize = 12.sp, color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.85f))
+                }
             }
         }
         item {

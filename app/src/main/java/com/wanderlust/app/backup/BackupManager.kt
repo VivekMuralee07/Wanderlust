@@ -32,7 +32,7 @@ import java.util.zip.ZipOutputStream
 class BackupManager(private val context: Context) {
 
     private val prefs = context.getSharedPreferences("wanderlust_backup", Context.MODE_PRIVATE)
-    private val folders = listOf("attachments", "memories", "covers")
+    private val folders = listOf("attachments", "memories", "covers", "documents")
 
     var autoBackupUri: Uri?
         get() = prefs.getString("uri", null)?.let(Uri::parse)
@@ -117,6 +117,7 @@ class BackupManager(private val context: Context) {
                 SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
                     listOf("attachments" to "filePath", "memories" to "filePath", "journal_entries" to "photoPath", "trips" to "coverPath")
                         .forEach { (t, c) -> db.execSQL("UPDATE $t SET $c = replace($c, ?, ?) WHERE $c IS NOT NULL", arrayOf(oldDir, newDir)) }
+                    runCatching { db.execSQL("UPDATE travel_documents SET filePath = replace(filePath, ?, ?) WHERE filePath IS NOT NULL", arrayOf(oldDir, newDir)) }
                     runCatching { db.execSQL("UPDATE expenses SET receiptPath = replace(receiptPath, ?, ?) WHERE receiptPath IS NOT NULL", arrayOf(oldDir, newDir)) }
                 }
             }

@@ -34,7 +34,7 @@ data class SharedPayload(val uris: List<Uri>, val mimeType: String) {
 class MainActivity : FragmentActivity() {
 
     private val shared = mutableStateOf<SharedPayload?>(null)
-    private val openTrip = mutableStateOf<Long?>(null)
+    private val openRoute = mutableStateOf<String?>(null)
     private val locked = mutableStateOf(false)
     private var stoppedAt = 0L
 
@@ -59,7 +59,7 @@ class MainActivity : FragmentActivity() {
                     } else {
                         WanderlustNavHost(
                             shared = shared.value, onSharedConsumed = { shared.value = null },
-                            openTrip = openTrip.value, onTripOpened = { openTrip.value = null },
+                            openRoute = openRoute.value, onRouteOpened = { openRoute.value = null },
                         )
                     }
                     if (locked.value) ImmersiveDark { LockScreen(onUnlock = ::authenticate) }
@@ -107,7 +107,12 @@ class MainActivity : FragmentActivity() {
 
     private fun handleIntent(intent: Intent?) {
         intent ?: return
-        intent.getLongExtra(ReminderScheduler.EXTRA_TRIP, 0L).takeIf { it > 0 }?.let { openTrip.value = it }
+        val tab = intent.getStringExtra(ReminderScheduler.EXTRA_TAB).orEmpty()
+        val trip = intent.getLongExtra(ReminderScheduler.EXTRA_TRIP, 0L)
+        when {
+            tab == "VAULT" -> openRoute.value = com.wanderlust.app.ui.Routes.VAULT
+            trip > 0 -> openRoute.value = com.wanderlust.app.ui.Routes.trip(trip, tab)
+        }
         val type = intent.type ?: return
         val uris: List<Uri> = when (intent.action) {
             Intent.ACTION_SEND -> listOfNotNull(intent.parcelable(Intent.EXTRA_STREAM))

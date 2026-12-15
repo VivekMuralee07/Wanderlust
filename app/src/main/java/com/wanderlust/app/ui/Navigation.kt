@@ -62,6 +62,12 @@ object Routes {
     const val SETTINGS = "settings"
     const val SCAN = "scan"
     const val SHARE = "share"
+    const val VAULT = "vault"
+    const val STATS = "stats"
+    fun document(id: Long = 0) = "document/$id"
+    fun facts(tripId: Long) = "facts/$tripId"
+    fun gallery(tripId: Long) = "gallery/$tripId"
+    fun tripStats(tripId: Long) = "tripStats/$tripId"
     fun trip(id: Long, tab: String = "") = "trip/$id?tab=$tab"
     fun tripEdit(id: Long) = "tripEdit/$id"
     fun transport(tripId: Long, id: Long = 0) = "transport/$tripId/$id"
@@ -87,7 +93,7 @@ private val tabs = listOf(
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-fun WanderlustNavHost(shared: SharedPayload?, onSharedConsumed: () -> Unit, openTrip: Long? = null, onTripOpened: () -> Unit = {}) {
+fun WanderlustNavHost(shared: SharedPayload?, onSharedConsumed: () -> Unit, openRoute: String? = null, onRouteOpened: () -> Unit = {}) {
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val current = entry?.destination?.route
@@ -96,8 +102,8 @@ fun WanderlustNavHost(shared: SharedPayload?, onSharedConsumed: () -> Unit, open
     LaunchedEffect(shared) {
         if (shared != null) nav.navigate(Routes.SHARE)
     }
-    LaunchedEffect(openTrip) {
-        if (openTrip != null) { nav.navigate(Routes.trip(openTrip)); onTripOpened() }
+    LaunchedEffect(openRoute) {
+        if (openRoute != null) { nav.navigate(openRoute); onRouteOpened() }
     }
 
     Scaffold(
@@ -171,6 +177,20 @@ fun WanderlustNavHost(shared: SharedPayload?, onSharedConsumed: () -> Unit, open
                 }
                 composable("expenseImport/{tripId}", arguments = listOf(navArgument("tripId") { type = NavType.LongType })) {
                     com.wanderlust.app.expenses.ExpenseImportScreen(nav, it.arguments!!.getLong("tripId"))
+                }
+                composable(Routes.VAULT) { com.wanderlust.app.vault.VaultScreen(nav) }
+                composable("document/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
+                    com.wanderlust.app.vault.DocumentEditor(nav, it.arguments!!.getLong("id"))
+                }
+                composable("facts/{tripId}", arguments = listOf(navArgument("tripId") { type = NavType.LongType })) {
+                    com.wanderlust.app.facts.QuickFactsScreen(nav, it.arguments!!.getLong("tripId"))
+                }
+                composable("gallery/{tripId}", arguments = listOf(navArgument("tripId") { type = NavType.LongType })) {
+                    com.wanderlust.app.memories.GalleryMatchScreen(nav, it.arguments!!.getLong("tripId"))
+                }
+                composable(Routes.STATS) { ImmersiveDark { com.wanderlust.app.stats.StatsScreen(nav, 0L) } }
+                composable("tripStats/{tripId}", arguments = listOf(navArgument("tripId") { type = NavType.LongType })) {
+                    ImmersiveDark { com.wanderlust.app.stats.StatsScreen(nav, it.arguments!!.getLong("tripId")) }
                 }
                 composable("summary/{tripId}", arguments = listOf(navArgument("tripId") { type = NavType.LongType })) {
                     ImmersiveDark { JournalSummaryScreen(nav, it.arguments!!.getLong("tripId")) }

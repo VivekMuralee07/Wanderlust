@@ -1,5 +1,6 @@
 package com.wanderlust.app.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -35,7 +36,11 @@ data class Trip(
     val createdAt: Long = System.currentTimeMillis(),
     /** Trip budget in the home currency (v2). */
     val budget: Double? = null,
-)
+    /** Travel companions for splitting expenses, comma-separated (v4). You are always included. */
+    @ColumnInfo(defaultValue = "") val companions: String = "",
+) {
+    val companionList: List<String> get() = companions.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+}
 
 enum class TransportType(val label: String, val emoji: String) {
     PLANE("Flight", "✈️"), TRAIN("Train", "🚆"), BUS("Bus", "🚌"), CAR("Car", "🚗"),
@@ -151,6 +156,8 @@ data class ItineraryItem(
     val notes: String = "",
     val emoji: String = "⭐",
     val isOptional: Boolean = false,
+    /** Position within its day once the traveler has reordered it by hand; 0 = ordered by time (v4). */
+    @ColumnInfo(defaultValue = "0") val sortOrder: Int = 0,
 )
 
 @Entity(
@@ -216,6 +223,12 @@ data class Memory(
     val filePath: String,
     val caption: String = "",
     val addedAt: Long = System.currentTimeMillis(),
+    /** When / where the photo was taken, read from the photo itself (v4). */
+    val takenAt: LocalDateTime? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    /** The gallery item it was imported from, so it isn't imported twice (v4). */
+    val sourceId: String? = null,
 )
 
 enum class ExpenseCategory(val label: String, val emoji: String) {
@@ -246,6 +259,10 @@ data class Expense(
     val notes: String = "",
     val receiptPath: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
+    /** Who paid: blank = you, otherwise a companion's name (v4). */
+    @ColumnInfo(defaultValue = "") val paidBy: String = "",
+    /** Who shares it: blank = only the payer, "*" = everyone on the trip, else comma-separated names ("You" = you) (v4). */
+    @ColumnInfo(defaultValue = "") val splitWith: String = "",
 )
 
 /** A country the traveler has been to, added by hand for past trips (v3). Shown shaded on the world map. */
@@ -256,6 +273,33 @@ data class VisitedCountry(
     val name: String,
     val year: Int? = null,
     val notes: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
+enum class DocumentType(val label: String, val emoji: String) {
+    PASSPORT("Passport", "🛂"), VISA("Visa / e-visa", "📑"), INSURANCE("Travel insurance", "🛡️"), ID_CARD("ID card", "🆔"),
+    DRIVING_LICENSE("Driving licence", "🚗"), VACCINATION("Vaccination", "💉"), RESIDENCE("Residence permit", "🏠"), OTHER("Other", "📄");
+
+    companion object {
+        fun of(value: String?) = entries.firstOrNull { it.name.equals(value, true) } ?: OTHER
+    }
+}
+
+/** A travel document in the vault: passports, visas, insurance… with its expiry date (v4). Not tied to one trip. */
+@Entity(tableName = "travel_documents")
+data class TravelDocument(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val type: String = DocumentType.PASSPORT.name,
+    val title: String = "",
+    val holder: String = "",
+    val number: String = "",
+    /** Issuing country, or for a visa the country it lets you enter (ISO alpha-2 or name). */
+    val country: String = "",
+    val issued: LocalDate? = null,
+    val expires: LocalDate? = null,
+    val notes: String = "",
+    val filePath: String? = null,
+    val mimeType: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
 )
 

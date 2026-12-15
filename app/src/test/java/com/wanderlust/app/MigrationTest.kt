@@ -31,5 +31,8 @@ class MigrationTest {
         }
         db.query("SELECT COUNT(*) FROM lodgings").use { c -> c.moveToFirst(); assertEquals(1, c.getInt(0)) }
         db.query("SELECT COUNT(*) FROM expenses").use { c -> c.moveToFirst(); assertEquals(0, c.getInt(0)) }
+        // v4: companions default, document vault table exists
+        db.query("SELECT companions FROM trips WHERE id = 1").use { c -> c.moveToFirst(); assertEquals("", c.getString(0)) }
+        db.query("SELECT COUNT(*) FROM travel_documents").use { c -> c.moveToFirst(); assertEquals(0, c.getInt(0)) }
     }
 }

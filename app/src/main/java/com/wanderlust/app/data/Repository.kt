@@ -15,6 +15,7 @@ class TravelRepository(private val dao: TravelDao, private val files: FileStore)
     val allTransports = dao.allTransports()
     val allLodgings = dao.allLodgings()
     val allPlaces = dao.allPlaces()
+    val allItinerary = dao.allItinerary()
     fun recentMemories(limit: Int = 20) = dao.recentMemories(limit)
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -86,7 +87,40 @@ class TravelRepository(private val dao: TravelDao, private val files: FileStore)
 
     // ---- Itinerary
     suspend fun itineraryItem(id: Long) = dao.itineraryItem(id)
-    suspend fun saveItinerary(i: ItineraryItem) = dao.upsertItinerary(i)
+    /**
+     * Saves an activity. On a day the traveler has reordered by hand, a new (or moved) activity is slotted in
+     * by its start time and the day is renumbered; otherwise days are simply ordered by time.
+     */
+    suspend fun saveItinerary(i: ItineraryItem): Long {
+        val old = if (i.id != 0L) dao.itineraryItem(i.id) else null
+        if (old != null && old.date == i.date) return dao.upsertItinerary(i)
+        val day = dao.itineraryOn(i.tripId, i.date).filter { it.id != i.id }
+        if (day.none { it.sortOrder > 0 }) return dao.upsertItinerary(i.copy(sortOrder = 0))
+        val ordered = day.sortedWith(ITINERARY_ORDER).toMutableList()
+        val at = if (i.time == null) ordered.size else ordered.indexOfFirst { it.time != null && it.time > i.time }.let { if (it < 0) ordered.size else it }
+        val id = dao.upsertItinerary(i.copy(sortOrder = at + 1))
+        ordered.add(at, i.copy(id = id))
+        dao.updateItinerary(ordered.mapIndexedNotNull { n, it -> if (it.id == id) null else it.copy(sortOrder = n + 1) })
+        return id
+    }
+
+    /** Puts a day's activities in the given order (ids not listed keep their place after the listed ones). */
+    suspend fun reorderDay(tripId: Long, date: LocalDate, orderedIds: List<Long>) {
+        val day = dao.itineraryOn(tripId, date)
+        val byId = day.associateBy { it.id }
+        val rest = day.filter { it.id !in orderedIds }.sortedWith(ITINERARY_ORDER)
+        val ordered = orderedIds.mapNotNull { byId[it] } + rest
+        dao.updateItinerary(ordered.mapIndexed { n, it -> it.copy(sortOrder = n + 1) })
+    }
+
+    /** Moves an activity to another day, keeping its time. */
+    suspend fun moveItinerary(i: ItineraryItem, to: LocalDate) {
+        if (i.date == to) return
+        saveItinerary(i.copy(date = to))
+        // the day it left keeps its custom order, renumbered without gaps
+        val left = dao.itineraryOn(i.tripId, i.date)
+        if (left.any { it.sortOrder > 0 }) dao.updateItinerary(left.sortedWith(ITINERARY_ORDER).mapIndexed { n, it -> it.copy(sortOrder = n + 1) })
+    }
     suspend fun deleteItinerary(i: ItineraryItem) = dao.deleteItinerary(i)
 
     // ---- Checklist
@@ -135,6 +169,22 @@ class TravelRepository(private val dao: TravelDao, private val files: FileStore)
         if (choice.documents) full.attachments.filter { it.ownerType == OwnerType.TRIP }.forEach { deleteAttachment(it) }
     }
 
+    // ---- Document vault
+    val documents = dao.documents()
+    suspend fun documentsOnce() = dao.documentsOnce()
+    suspend fun document(id: Long) = dao.document(id)
+    suspend fun saveDocument(d: TravelDocument) = dao.upsertDocument(d)
+    suspend fun deleteDocument(d: TravelDocument) {
+        d.filePath?.let { File(it).delete() }
+        dao.deleteDocument(d)
+    }
+
+    // ---- Gallery memories
+    suspend fun memorySources(tripId: Long) = dao.memorySources(tripId).toSet()
+    suspend fun memoriesOnce() = dao.memoriesOnce()
+    suspend fun expensesOnce() = dao.expensesOnce()
+    suspend fun placesOnce() = dao.placesOnce()
+
     // ---- Visited countries
     val visitedCountries = dao.visitedCountries()
     suspend fun saveCountry(c: VisitedCountry) = dao.upsertCountry(c)
@@ -159,6 +209,10 @@ class TravelRepository(private val dao: TravelDao, private val files: FileStore)
     fun fileStore() = files
 
     companion object {
+        /** Order of activities within a day: hand-made order first, then start time. */
+        val ITINERARY_ORDER: Comparator<ItineraryItem> = compareBy<ItineraryItem> { if (it.sortOrder > 0) it.sortOrder else Int.MAX_VALUE }
+            .thenBy(nullsLast()) { it.time }.thenBy { it.id }
+
         fun tripStatus(trip: Trip, today: LocalDate = LocalDate.now()): TripStatus = when {
             trip.startDate == null -> TripStatus.PLANNING
             today.isBefore(trip.startDate) -> TripStatus.UPCOMING

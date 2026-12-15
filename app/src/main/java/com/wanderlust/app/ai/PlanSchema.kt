@@ -99,6 +99,27 @@ object PlanSchema {
         )).forEach { (k, v) -> putAdditionalProperty(k, JsonValue.from(v)) }
     }.build()
 
+    val PACKING_LISTS = listOf("Documents", "Clothing", "Toiletries", "Health", "Electronics", "Gear", "To-do")
+
+    val packingSchema: JsonOutputFormat.Schema = JsonOutputFormat.Schema.builder().apply {
+        obj(mapOf(
+            "items" to arrayOf(obj(mapOf(
+                "list" to enumOf(PACKING_LISTS),
+                "name" to str("Short item name, e.g. 'Rain jacket' or 'Universal plug adapter (type G)'"),
+                "why" to str("A few words on why, tied to this trip; empty for obvious basics"),
+            ))),
+        )).forEach { (k, v) -> putAdditionalProperty(k, JsonValue.from(v)) }
+    }.build()
+
+    fun parsePacking(raw: String): List<PackingSuggestion> {
+        val o = runCatching { JSONObject(raw.substring(raw.indexOf('{'), raw.lastIndexOf('}') + 1)) }
+            .getOrElse { throw AiException("Couldn't read the packing list.") }
+        return o.list("items").mapNotNull { e ->
+            val name = e.s("name").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            PackingSuggestion(e.s("list").takeIf { it in PACKING_LISTS } ?: "Gear", name.take(80), e.s("why"))
+        }.distinctBy { it.name.lowercase() }
+    }
+
     fun parseExpenses(raw: String, fileCount: Int): List<ReceiptDraft> {
         val o = runCatching { JSONObject(raw.substring(raw.indexOf('{'), raw.lastIndexOf('}') + 1)) }
             .getOrElse { throw AiException("Couldn't read the expenses from those files.") }

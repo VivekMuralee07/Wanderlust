@@ -74,6 +74,7 @@ interface TravelDao {
     // Itinerary
     @Query("SELECT * FROM itinerary_items WHERE tripId = :tripId ORDER BY date, time")
     fun itinerary(tripId: Long): Flow<List<ItineraryItem>>
+    @Query("SELECT * FROM itinerary_items") fun allItinerary(): Flow<List<ItineraryItem>>
     @Query("SELECT * FROM itinerary_items WHERE id = :id") suspend fun itineraryItem(id: Long): ItineraryItem?
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertItinerary(i: ItineraryItem): Long
     @Delete suspend fun deleteItinerary(i: ItineraryItem)
@@ -128,6 +129,23 @@ interface TravelDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertCountry(c: VisitedCountry): Long
     @Delete suspend fun deleteCountry(c: VisitedCountry)
 
+    // Itinerary reordering (v4)
+    @Query("SELECT * FROM itinerary_items WHERE tripId = :tripId AND date = :date") suspend fun itineraryOn(tripId: Long, date: LocalDate): List<ItineraryItem>
+    @Update suspend fun updateItinerary(items: List<ItineraryItem>)
+
+    // Memories by gallery source (v4)
+    @Query("SELECT sourceId FROM memories WHERE tripId = :tripId AND sourceId IS NOT NULL") suspend fun memorySources(tripId: Long): List<String>
+    @Query("SELECT * FROM memories") suspend fun memoriesOnce(): List<Memory>
+    @Query("SELECT * FROM expenses") suspend fun expensesOnce(): List<Expense>
+    @Query("SELECT * FROM places") suspend fun placesOnce(): List<Place>
+
+    // Document vault (v4)
+    @Query("SELECT * FROM travel_documents ORDER BY CASE WHEN expires IS NULL THEN 1 ELSE 0 END, expires") fun documents(): Flow<List<TravelDocument>>
+    @Query("SELECT * FROM travel_documents") suspend fun documentsOnce(): List<TravelDocument>
+    @Query("SELECT * FROM travel_documents WHERE id = :id") suspend fun document(id: Long): TravelDocument?
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertDocument(d: TravelDocument): Long
+    @Delete suspend fun deleteDocument(d: TravelDocument)
+
     // Lists for backups / reminders / widgets
     @Query("SELECT * FROM transports") suspend fun transportsOnce(): List<Transport>
     @Query("SELECT * FROM lodgings") suspend fun lodgingsOnce(): List<Lodging>
@@ -135,7 +153,7 @@ interface TravelDao {
 
 @Database(
     entities = [Trip::class, Transport::class, Lodging::class, Place::class, ItineraryItem::class,
-        ChecklistItem::class, JournalEntry::class, Attachment::class, Memory::class, Expense::class, ChatMessageEntity::class, VisitedCountry::class],
+        ChecklistItem::class, JournalEntry::class, Attachment::class, Memory::class, Expense::class, ChatMessageEntity::class, VisitedCountry::class, TravelDocument::class],
     version = WanderlustDatabase.VERSION,
     exportSchema = true,
     // Every schema change must add an entry here (or a manual Migration) — never destructive migrations,
@@ -143,6 +161,7 @@ interface TravelDao {
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
+        AutoMigration(from = 3, to = 4),
     ],
 )
 @TypeConverters(Converters::class)
@@ -150,7 +169,7 @@ abstract class WanderlustDatabase : RoomDatabase() {
     abstract fun dao(): TravelDao
 
     companion object {
-        const val VERSION = 3
+        const val VERSION = 4
         const val NAME = "wanderlust.db"
         fun create(context: Context) = Room.databaseBuilder(context, WanderlustDatabase::class.java, NAME).build()
     }

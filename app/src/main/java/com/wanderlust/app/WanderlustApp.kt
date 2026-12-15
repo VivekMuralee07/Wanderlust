@@ -45,6 +45,17 @@ class WanderlustApp : Application() {
             osmdroidTileCache = cacheDir.resolve("osmdroid/tiles")
         }
         watchDataForRemindersAndWidget()
+        watchPlanForTodayWidget()
+    }
+
+    /** The "today" widget follows the plan: refresh it when activities or places change. */
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
+    private fun watchPlanForTodayWidget() {
+        val c = container
+        c.appScope.launch {
+            combine(c.repo.allItinerary, c.repo.allPlaces) { _, _ -> Unit }.debounce(2000)
+                .collect { com.wanderlust.app.widget.TodayWidget.refresh(this@WanderlustApp) }
+        }
     }
 
     /** Whenever trips, bookings or reminder settings change: reschedule reminders and refresh the widget. */
@@ -52,11 +63,13 @@ class WanderlustApp : Application() {
     private fun watchDataForRemindersAndWidget() {
         val c = container
         c.appScope.launch {
-            combine(c.repo.trips, c.repo.allTransports, c.repo.allLodgings, c.settings.state.map { it.remindersEnabled }) { _, _, _, _ -> Unit }
+            combine(c.repo.trips, c.repo.allTransports, c.repo.allLodgings, c.repo.documents,
+                c.settings.state.map { it.remindersEnabled to it.airportLeadHours }) { _, _, _, _, _ -> Unit }
                 .debounce(1500)
                 .collect {
                     runCatching { c.reminders.reschedule() }
                     com.wanderlust.app.widget.CountdownWidget.refresh(this@WanderlustApp)
+                    com.wanderlust.app.widget.TodayWidget.refresh(this@WanderlustApp)
                 }
         }
     }
