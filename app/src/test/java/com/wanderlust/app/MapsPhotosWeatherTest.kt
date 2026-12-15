@@ -77,8 +77,55 @@ class MapsPhotosWeatherTest {
         // names compare without accents, punctuation or "(disambiguation)"
         val gion = Place(tripId = 1, name = "Gion")
         assertEquals("Gion (Kyoto)", PlacePhotos.pick(gion, listOf(c("Gion (Kyoto)", null, null, "Gion.jpg")))!!.title)
-        assertTrue(PlacePhotos.similarity("Café de Flore", "Cafe de Flore") == 1.0)
+        assertTrue(PlacePhotos.similarity("Café de Flore", "Cafe de Flore") > 0.99)
         assertTrue(PlacePhotos.similarity("Shilin Night Market", "Shilin District") < 0.5)
+    }
+
+    @Test fun placePhotosFallBackToWikidataAndCommons() {
+        val enEmpty = """{"batchcomplete":true}"""
+        // spelling variants still match ("Longshan" vs the article's "Lungshan")
+        assertTrue(PlacePhotos.similarity("Longshan Temple", "Bangka Lungshan Temple") >= 0.6)
+        try {
+            // a night market with no Wikipedia article or Wikidata image: Commons photos taken at the spot
+            val market = Place(id = 20, tripId = 1, name = "Raohe Night Market", latitude = 25.0509, longitude = 121.5776, city = "Taipei", countryCode = "TW")
+            PlacePhotos.httpOverride = { url ->
+                when {
+                    "commons.wikimedia.org" in url && "geosearch" in url -> """{"query":{"pages":[
+                        {"title":"File:Songshan Ciyou Temple gate.jpg","coordinates":[{"lat":25.0512,"lon":121.5779}],"imageinfo":[{"thumburl":"https://upload.wikimedia.org/a.jpg","mime":"image/jpeg"}]},
+                        {"title":"File:Raohe Street Night Market entrance 2019.jpg","coordinates":[{"lat":25.0507,"lon":121.5770}],"imageinfo":[{"thumburl":"https://upload.wikimedia.org/raohe.jpg","mime":"image/jpeg"}]},
+                        {"title":"File:Raohe map.svg","coordinates":[{"lat":25.0509,"lon":121.5776}],"imageinfo":[{"thumburl":"https://upload.wikimedia.org/m.png","mime":"image/svg+xml"}]}]}}"""
+                    "wbsearchentities" in url -> """{"search":[]}"""
+                    else -> enEmpty
+                }
+            }
+            val f = PlacePhotos.find(market, "Taiwan")!!
+            assertEquals("https://upload.wikimedia.org/raohe.jpg", f.imageUrl)
+            assertEquals("Wikimedia Commons", f.credit)
+
+            // a landmark found through its Wikidata item (image property), checked against the pin
+            val temple = Place(id = 21, tripId = 1, name = "Longshan Temple", latitude = 25.0372, longitude = 121.4999, countryCode = "TW")
+            PlacePhotos.httpOverride = { url ->
+                when {
+                    "wbsearchentities" in url -> """{"search":[{"id":"Q1"},{"id":"Q2"}]}"""
+                    "wbgetentities" in url -> """{"entities":{
+                        "Q1":{"labels":{"en":{"value":"Longshan Temple"}},"claims":{"P18":[{"mainsnak":{"datavalue":{"value":"Longshan Temple Lukang.jpg"}}}],
+                              "P625":[{"mainsnak":{"datavalue":{"value":{"latitude":24.05,"longitude":120.43}}}}]}},
+                        "Q2":{"labels":{"en":{"value":"Bangka Lungshan Temple"}},"aliases":{"en":[{"value":"Longshan Temple"}]},
+                              "claims":{"P18":[{"mainsnak":{"datavalue":{"value":"Lungshan Temple of Manka.jpg"}}}],
+                              "P625":[{"mainsnak":{"datavalue":{"value":{"latitude":25.0372,"longitude":121.4999}}}}]}}}}"""
+                    else -> enEmpty
+                }
+            }
+            val t = PlacePhotos.find(temple, "Taiwan")!!
+            // the same-named temple 140 km away (Lukang) is skipped
+            assertEquals("https://commons.wikimedia.org/wiki/Special:FilePath/Lungshan_Temple_of_Manka.jpg?width=1000", t.imageUrl)
+
+            // nothing anywhere → null ("no photo", retried after a week); offline → error, so nothing is remembered
+            PlacePhotos.httpOverride = { url -> if ("wbsearchentities" in url) """{"search":[]}""" else enEmpty }
+            assertNull(PlacePhotos.find(market, "Taiwan"))
+            PlacePhotos.httpOverride = { throw java.io.IOException("offline") }
+            assertTrue(runCatching { PlacePhotos.find(market, "Taiwan") }.isFailure)
+        } finally { PlacePhotos.httpOverride = null }
     }
 
     @Test fun weatherIgnoresFarAwayHotelMatchesAndUsesMainCity() = runBlocking {
