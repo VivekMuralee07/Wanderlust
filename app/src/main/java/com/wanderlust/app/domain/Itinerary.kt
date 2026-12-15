@@ -53,9 +53,9 @@ fun tripLengthDays(start: LocalDate?, end: LocalDate?): Int =
     if (start == null) 0 else (ChronoUnit.DAYS.between(start, end ?: start) + 1).toInt()
 
 /**
- * Builds a day-by-day itinerary out of everything the user entered: flights/trains, hotel check-ins
- * and check-outs, places with a visit time, and custom activities. This is the data behind the
- * "visual itinerary" screen and the PDF export.
+ * Builds the day-by-day itinerary from what was planned for it — activities and places, uploaded from an
+ * itinerary file or added by hand. Bookings (flights, transport, hotels) live in their own section and are
+ * deliberately NOT mixed in here. This is the data behind the itinerary tab, the visual itinerary and the PDF.
  */
 object ItineraryBuilder {
 
@@ -64,38 +64,6 @@ object ItineraryBuilder {
         val unscheduled = mutableListOf<TimelineEvent>()
         fun add(date: LocalDate?, e: TimelineEvent) {
             if (date == null) unscheduled += e else byDate.getOrPut(date) { mutableListOf() } += e
-        }
-
-        full.transports.forEach { t ->
-            val type = TransportType.of(t.type)
-            val route = listOf(t.fromCode.ifBlank { t.fromLocation }, t.toCode.ifBlank { t.toLocation })
-                .filter { it.isNotBlank() }.joinToString(" → ")
-            val title = buildString {
-                append(type.label)
-                if (t.flightNumber.isNotBlank()) append(" ${t.flightNumber}")
-                if (route.isNotBlank()) append(" · $route")
-            }
-            val details = listOfNotNull(
-                t.name.takeIf { it.isNotBlank() },
-                t.arrival?.let { "Arrives ${it.format(if (it.toLocalDate() == t.departure?.toLocalDate()) timeFmt else dateTimeFmt)}" },
-                t.seat.takeIf { it.isNotBlank() }?.let { "Seat $it" },
-                t.gate.takeIf { it.isNotBlank() }?.let { "Gate $it" },
-                t.bookingRef.takeIf { it.isNotBlank() }?.let { "Ref $it" },
-            )
-            add(t.departure?.toLocalDate(), TimelineEvent(EventKind.TRANSPORT, t.departure?.toLocalTime(),
-                t.arrival?.toLocalTime(), type.emoji, title, details.joinToString(" · "), t.notes, t.id))
-        }
-
-        full.lodgings.forEach { l ->
-            val type = LodgingType.of(l.type)
-            add(l.checkIn?.toLocalDate(), TimelineEvent(EventKind.CHECK_IN, l.checkIn?.toLocalTime(), null, type.emoji,
-                "Check in · ${l.name.ifBlank { type.label }}",
-                listOfNotNull(l.address.takeIf { it.isNotBlank() }, l.reservationNumber.takeIf { it.isNotBlank() }?.let { "Res. $it" }).joinToString(" · "),
-                l.notes, l.id))
-            l.checkOut?.let { co ->
-                add(co.toLocalDate(), TimelineEvent(EventKind.CHECK_OUT, co.toLocalTime(), null, "🧳",
-                    "Check out · ${l.name.ifBlank { type.label }}", "", "", l.id))
-            }
         }
 
         full.places.forEach { p ->
@@ -121,20 +89,19 @@ object ItineraryBuilder {
         val first = trip.startDate ?: sorted.firstOrNull()
         val days = sorted.map { date ->
             val events = byDate[date].orEmpty().sortedWith(compareBy(nullsLast()) { it.time })
-            val sleeping = full.lodgings.firstOrNull { l ->
-                val ci = l.checkIn?.toLocalDate(); val co = l.checkOut?.toLocalDate()
-                ci != null && !date.isBefore(ci) && (co == null || date.isBefore(co))
-            }?.name
             ItineraryDay(
                 index = if (first != null) ChronoUnit.DAYS.between(first, date).toInt() + 1 else 0,
-                date = date, events = events, sleepingAt = sleeping,
+                date = date, events = events,
             )
         }
         return VisualItinerary(days, unscheduled)
     }
 
-    /** Plain-text version, used as context for the AI assistant and for sharing. */
-    fun asText(full: TripFull): String = buildString {
+    /**
+     * Plain-text version: the itinerary, plus (when [includeBookings]) the bookings as a separate section.
+     * Used as context for the AI assistant and for sharing.
+     */
+    fun asText(full: TripFull, includeBookings: Boolean = true): String = buildString {
         val t = full.trip
         appendLine("Trip: ${t.name} (id ${t.id})")
         if (t.destination.isNotBlank()) appendLine("Destination: ${t.destination}")
@@ -142,7 +109,7 @@ object ItineraryBuilder {
         if (t.description.isNotBlank()) appendLine("About: ${t.description}")
         val it = build(full)
         it.days.forEach { d ->
-            appendLine((if (d.index >= 1) "Day ${d.index}" else "Travel day") + " – ${d.date.format(longDayFmt)}${d.sleepingAt?.let { " (staying at $it)" } ?: ""}")
+            appendLine((if (d.index >= 1) "Day ${d.index}" else "Before the trip") + " – ${d.date.format(longDayFmt)}")
             if (d.events.isEmpty()) appendLine("  (free day)")
             d.events.forEach { e ->
                 append("  ${e.time?.format(timeFmt) ?: "—"} ${e.emoji} ${e.title}")
@@ -154,6 +121,21 @@ object ItineraryBuilder {
         if (it.unscheduled.isNotEmpty()) {
             appendLine("Not yet scheduled:")
             it.unscheduled.forEach { e -> appendLine("  ${e.emoji} ${e.title} ${e.subtitle}") }
+        }
+        if (includeBookings && (full.transports.isNotEmpty() || full.lodgings.isNotEmpty())) {
+            appendLine()
+            appendLine("Bookings:")
+            full.transports.sortedBy { it.departure }.forEach { tr ->
+                val type = TransportType.of(tr.type)
+                appendLine("  ${type.emoji} ${listOf(type.label, tr.flightNumber, tr.name).filter { it.isNotBlank() }.joinToString(" ")}: " +
+                    "${tr.fromCode.ifBlank { tr.fromLocation }} → ${tr.toCode.ifBlank { tr.toLocation }}, departs ${tr.departure?.format(dateTimeFmt) ?: "?"}" +
+                    (tr.arrival?.let { ", arrives ${it.format(dateTimeFmt)}" } ?: "") + (tr.bookingRef.takeIf { it.isNotBlank() }?.let { " (ref $it)" } ?: ""))
+            }
+            full.lodgings.sortedBy { it.checkIn }.forEach { l ->
+                appendLine("  ${LodgingType.of(l.type).emoji} ${l.name}${l.address.takeIf { it.isNotBlank() }?.let { ", $it" } ?: ""}: " +
+                    "check-in ${l.checkIn?.format(dateTimeFmt) ?: "?"}, check-out ${l.checkOut?.format(dateTimeFmt) ?: "?"}" +
+                    (l.reservationNumber.takeIf { it.isNotBlank() }?.let { " (res. $it)" } ?: ""))
+            }
         }
         val packing = full.checklist
         if (packing.isNotEmpty()) {

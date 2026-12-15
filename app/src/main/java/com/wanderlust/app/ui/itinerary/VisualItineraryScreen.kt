@@ -101,7 +101,7 @@ fun VisualItineraryScreen(nav: NavHostController, tripId: Long) {
                     IconButton(onClick = { nav.popBackStack() }, colors = c) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                     Spacer(Modifier.weight(1f))
                     IconButton(onClick = {
-                        val send = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, ItineraryBuilder.asText(f)) }
+                        val send = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, ItineraryBuilder.asText(f, includeBookings = false)) }
                         context.startActivity(Intent.createChooser(send, "Share itinerary"))
                     }, colors = c) { Icon(Icons.Default.Share, "Share as text") }
                     IconButton(onClick = {
@@ -119,9 +119,8 @@ fun VisualItineraryScreen(nav: NavHostController, tripId: Long) {
                     Text(f.trip.destination.ifBlank { f.trip.name }, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 44.sp, lineHeight = 48.sp, color = Color.White)
                     Text(dateRange(f.trip.startDate, f.trip.endDate), color = Color.White.copy(alpha = 0.85f))
                     Spacer(Modifier.height(14.dp))
-                    val flights = f.transports.count { TransportType.of(it.type) == TransportType.PLANE }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(plural(itinerary.days.size, "day"), plural(flights, "flight"), plural(f.lodgings.size, "stay"), plural(f.places.size, "place")).forEach {
+                        listOf(plural(itinerary.days.size, "day"), plural(f.itinerary.size, "activity").replace("activitys", "activities"), plural(f.places.size, "place")).forEach {
                             Text(it, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.18f)).padding(horizontal = 10.dp, vertical = 5.dp))
                         }
@@ -165,7 +164,7 @@ private fun DayBlock(d: ItineraryDay, p: TripPalette, index: Int, w: com.wanderl
             ?: w?.let { "${it.emoji} ${it.place.ifBlank { it.label }} ${it.temps()}" + if (it.typical) " (typical)" else "" }
         val sub = listOfNotNull(
             weatherLine,
-            d.sleepingAt?.let { "🌙 $it" } ?: if (d.index < 1) "Travel day" else null,
+            if (d.index < 1) "Before the trip" else null,
         ).joinToString("\n")
         DayHeader(if (d.index >= 1) "${d.index}" else "✈", d.date.format(longDayFmt), sub, p)
         if (d.events.isEmpty()) {

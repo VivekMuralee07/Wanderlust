@@ -82,6 +82,37 @@ data class PlanDraft(
 
 data class ReceiptDraft(val merchant: String, val total: Double, val currency: String, val date: LocalDate?, val category: String, val notes: String, val sourceFile: Int = 0)
 
+/**
+ * For an itinerary import: flights/trains and hotel stays mentioned in the itinerary become itinerary
+ * activities (the Bookings section is only filled by booking imports or by hand).
+ */
+fun PlanDraft.asItineraryOnly(): PlanDraft {
+    val tf = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
+    val fromTransport = transports.mapNotNull { t ->
+        val dep = t.departure ?: return@mapNotNull null
+        val type = com.wanderlust.app.data.TransportType.of(t.transportType)
+        val route = listOf(t.fromCode.ifBlank { t.fromLocation }, t.toCode.ifBlank { t.toLocation }).filter { it.isNotBlank() }.joinToString(" → ")
+        ActivityDraft(
+            t.sourceFile, dep.toLocalDate(), dep.toLocalTime(), t.arrival?.takeIf { it.toLocalDate() == dep.toLocalDate() }?.toLocalTime(),
+            listOf(type.label + (t.number.takeIf { it.isNotBlank() }?.let { " $it" } ?: ""), route).filter { it.isNotBlank() }.joinToString(" · "),
+            type.emoji,
+            listOfNotNull(t.carrier.takeIf { it.isNotBlank() }, t.arrival?.let { "Arrives ${it.toLocalDate()} ${it.format(tf)}" }, t.notes.takeIf { it.isNotBlank() }).joinToString(" · "),
+        )
+    }
+    val fromStays = lodgings.flatMap { l ->
+        val name = l.hotelName.ifBlank { "hotel" }
+        listOfNotNull(
+            l.checkIn?.let { ci -> ActivityDraft(l.sourceFile, ci.toLocalDate(), ci.toLocalTime(), null, "Check in · $name",
+                com.wanderlust.app.data.LodgingType.of(l.lodgingType).emoji, listOf(l.address, l.notes).filter { it.isNotBlank() }.joinToString(" · ")) },
+            l.checkOut?.let { co -> ActivityDraft(l.sourceFile, co.toLocalDate(), co.toLocalTime(), null, "Check out · $name", "🧳", "") },
+        )
+    }
+    return copy(transports = emptyList(), lodgings = emptyList(), activities = activities + fromTransport + fromStays)
+}
+
+/** For a booking import: only flights/transport and stays. */
+fun PlanDraft.bookingsOnly(): PlanDraft = copy(places = emptyList(), activities = emptyList())
+
 /** A file to analyse. */
 data class SourceFile(val path: String, val mimeType: String, val name: String)
 

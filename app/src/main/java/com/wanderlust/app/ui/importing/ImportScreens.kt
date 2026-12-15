@@ -64,6 +64,8 @@ import com.wanderlust.app.SharedPayload
 import com.wanderlust.app.ai.AiException
 import com.wanderlust.app.ai.PlanDraft
 import com.wanderlust.app.ai.SourceFile
+import com.wanderlust.app.ai.asItineraryOnly
+import com.wanderlust.app.ai.bookingsOnly
 import com.wanderlust.app.data.LodgingType
 import com.wanderlust.app.data.Memory
 import com.wanderlust.app.data.PlaceCategory
@@ -143,14 +145,18 @@ fun SmartImportScreen(nav: NavHostController, initialTripId: Long, initialMode: 
         scope.launch {
             try {
                 val trip = trips.firstOrNull { it.id == tripId }
-                val p = app.ai.extractPlan(files.toList(), trip?.destination.orEmpty(), trip?.startDate, trip?.endDate)
+                val raw = app.ai.extractPlan(files.toList(), trip?.destination.orEmpty(), trip?.startDate, trip?.endDate)
+                // keep the two sections apart: itinerary imports never create bookings, booking imports never create itinerary items
+                val p = if (mode == ImportMode.ITINERARY) raw.asItineraryOnly() else raw.bookingsOnly()
                 keep.clear()
                 p.transports.indices.forEach { keep["t$it"] = true }
                 p.lodgings.indices.forEach { keep["l$it"] = true }
                 p.places.indices.forEach { keep["p$it"] = true }
                 p.activities.indices.forEach { keep["a$it"] = true }
                 plan = p
-                if (p.isEmpty) error = "Nothing travel-related was found in those files."
+                if (p.isEmpty) error = if (mode == ImportMode.BOOKINGS && !raw.isEmpty)
+                    "No flight, transport or hotel bookings were found. If this is a day-by-day plan, import it from the Itinerary tab instead."
+                else "Nothing travel-related was found in those files."
             } catch (e: AiException) { error = e.message } finally { busy = false }
         }
     }
@@ -158,7 +164,7 @@ fun SmartImportScreen(nav: NavHostController, initialTripId: Long, initialMode: 
     // re-importing into a trip that already has a plan: optionally replace it
     val targetFull by remember(tripId) { if (tripId != 0L) app.repo.tripFull(tripId) else kotlinx.coroutines.flow.flowOf(null) }.collectAsState(initial = null)
     val hasPlan = targetFull?.let { it.itinerary.isNotEmpty() || it.places.isNotEmpty() } == true
-    var replace by remember(tripId, hasPlan) { mutableStateOf(hasPlan && mode == ImportMode.ITINERARY) }
+    var replace by remember(tripId, hasPlan, mode) { mutableStateOf(hasPlan && mode == ImportMode.ITINERARY) }
     var replaceChoice by remember(tripId) { mutableStateOf(com.wanderlust.app.data.TravelRepository.ClearChoice()) }
 
     fun save() {
@@ -171,7 +177,7 @@ fun SmartImportScreen(nav: NavHostController, initialTripId: Long, initialMode: 
             activities = p.activities.filterIndexed { i, _ -> keep["a$i"] == true },
         )
         app.appScope.launch {
-            val tid = PlanSaver.save(app, tripId, selected, files.toList(), replace = if (tripId != 0L && replace) replaceChoice else null)
+            val tid = PlanSaver.save(app, tripId, selected, files.toList(), replace = if (tripId != 0L && replace && mode == ImportMode.ITINERARY) replaceChoice else null)
             withContext(Dispatchers.Main) {
                 onDone()
                 nav.popBackStack()
@@ -192,9 +198,10 @@ fun SmartImportScreen(nav: NavHostController, initialTripId: Long, initialMode: 
         },
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                listOf(ImportMode.BOOKINGS to "✈️🏨  Tickets & hotels", ImportMode.ITINERARY to "🗺️  Itinerary").forEachIndexed { i, (m, label) ->
-                    SegmentedButton(selected = mode == m, onClick = { mode = m }, shape = SegmentedButtonDefaults.itemShape(i, 2)) { Text(label, fontSize = 13.sp) }
+            // opened from a trip's Bookings or Itinerary tab → that section only; otherwise let the user choose
+            if (initialTripId == 0L) SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                listOf(ImportMode.BOOKINGS to "✈️🏨  Bookings", ImportMode.ITINERARY to "🗺️  Itinerary").forEachIndexed { i, (m, label) ->
+                    SegmentedButton(selected = mode == m, onClick = { if (mode != m) { mode = m; plan = null } }, shape = SegmentedButtonDefaults.itemShape(i, 2)) { Text(label, fontSize = 13.sp) }
                 }
             }
             GlassCard(Modifier.fillMaxWidth()) {
@@ -205,8 +212,8 @@ fun SmartImportScreen(nav: NavHostController, initialTripId: Long, initialMode: 
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        if (isItinerary) "AI fills in flights, hotels, the places you’ll visit and each day’s activities."
-                        else "AI splits them into individual flights and stays, with each original file attached to its booking.",
+                        if (isItinerary) "AI fills in the places you’ll visit and each day’s activities. Flights and hotels in the plan are added as itinerary activities — your Bookings stay as they are."
+                        else "AI splits them into individual flights, transport and hotel stays for the Bookings section, with each original file attached. Nothing is added to the itinerary.",
                         fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     files.forEach { f ->
@@ -270,7 +277,7 @@ fun SmartImportScreen(nav: NavHostController, initialTripId: Long, initialMode: 
                     }
                 }
                 TripPicker(trips, tripId, allowNew = true) { tripId = it }
-                targetFull?.takeIf { tripId != 0L && (it.itinerary.isNotEmpty() || it.places.isNotEmpty() || it.transports.isNotEmpty() || it.lodgings.isNotEmpty()) }?.let { tf ->
+                targetFull?.takeIf { tripId != 0L && mode == ImportMode.ITINERARY && (it.itinerary.isNotEmpty() || it.places.isNotEmpty()) }?.let { tf ->
                     GlassCard(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(14.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {

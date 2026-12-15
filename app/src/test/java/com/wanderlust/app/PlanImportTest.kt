@@ -2,6 +2,8 @@ package com.wanderlust.app
 
 import androidx.test.core.app.ApplicationProvider
 import com.wanderlust.app.ai.PlanSchema
+import com.wanderlust.app.ai.asItineraryOnly
+import com.wanderlust.app.ai.bookingsOnly
 import com.wanderlust.app.ai.SourceFile
 import com.wanderlust.app.data.OwnerType
 import com.wanderlust.app.domain.PlanSaver
@@ -44,6 +46,21 @@ class PlanImportTest {
         assertEquals(LocalDate.of(2026, 12, 25), p.lodgings[1].checkIn?.toLocalDate()) // date-only accepted
         assertEquals(1, p.places.size)
         assertEquals(1, p.activities.size) // undated activity dropped
+    }
+
+    @Test fun itineraryImportKeepsBookingsSeparate() {
+        val p = PlanSchema.parse(json, fileCount = 3)
+        val itin = p.asItineraryOnly()
+        assertTrue(itin.transports.isEmpty() && itin.lodgings.isEmpty())
+        val titles = itin.activities.map { it.title }
+        assertTrue(titles.contains("Flight BR 18 · DEL → TPE"))
+        assertTrue(titles.contains("Check in · Grand Hyatt Taipei") && titles.contains("Check out · Hualien Resort"))
+        assertEquals(1 + 1 + 4, itin.activities.size) // 1 original + 1 flight + 2 stays × (in, out)
+        assertEquals(1, itin.places.size)
+
+        val bookings = p.bookingsOnly()
+        assertTrue(bookings.places.isEmpty() && bookings.activities.isEmpty())
+        assertEquals(1, bookings.transports.size); assertEquals(2, bookings.lodgings.size)
     }
 
     @Test fun savesNewTripWithOwnFilePerAttachment() = runBlocking {

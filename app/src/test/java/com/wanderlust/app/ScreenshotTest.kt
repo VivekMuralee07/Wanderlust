@@ -208,10 +208,15 @@ class ScreenshotTest {
     @Test fun itineraryLogic(): Unit = runBlocking {
         val full = app.repo.tripFullOnce(kyoto)!!
         val it = ItineraryBuilder.build(full)
-        assertEquals(8, it.days.size) // flight departs the day before the trip starts + 7 trip days
-        val day1 = it.days.first { d -> d.index == 1 }
-        assertTrue(day1.events.any { e -> e.title.contains("Check in") })
-        assertEquals("Hotel Kanra Kyoto", day1.sleepingAt)
+        // the itinerary holds only activities + places; bookings (flight, train, hotel) stay in their own section
+        assertEquals(7, it.days.size)
+        val all = it.days.flatMap { d -> d.events }
+        assertTrue(all.none { e -> e.kind == com.wanderlust.app.domain.EventKind.TRANSPORT || e.kind == com.wanderlust.app.domain.EventKind.CHECK_IN })
+        assertEquals(setOf("Matcha tasting in Uji", "Kaiseki dinner in Gion", "Kimono walk, Higashiyama", "Fushimi Inari Taisha", "Arashiyama Bamboo Grove"),
+            all.map { e -> e.title }.toSet())
+        // the AI assistant still sees the bookings, as a separate section
+        assertTrue(ItineraryBuilder.asText(full).contains("Bookings:") && ItineraryBuilder.asText(full).contains("JL 30"))
+        assertTrue(!ItineraryBuilder.asText(full, includeBookings = false).contains("JL 30"))
         val s = JournalSummarizer.summarize(app.repo.tripFullOnce(iceland)!!)
         assertTrue(s.stats.any { (k, v) -> k == "Journal entries" && v == "3" })
         assertTrue("waterfalls" in s.topWords)

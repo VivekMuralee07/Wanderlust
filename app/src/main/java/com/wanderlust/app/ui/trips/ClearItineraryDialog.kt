@@ -32,7 +32,7 @@ import kotlinx.coroutines.withContext
 
 /** Choice list shared by the clear dialog and the AI import "replace" option. */
 @Composable
-fun ClearChoiceList(f: TripFull, choice: TravelRepository.ClearChoice, onChange: (TravelRepository.ClearChoice) -> Unit) {
+fun ClearChoiceList(f: TripFull, choice: TravelRepository.ClearChoice, includeBookings: Boolean = false, onChange: (TravelRepository.ClearChoice) -> Unit) {
     val docs = f.attachments.count { it.ownerType == OwnerType.TRIP }
     @Composable
     fun row(label: String, count: Int, checked: Boolean, set: (Boolean) -> TravelRepository.ClearChoice) {
@@ -44,8 +44,10 @@ fun ClearChoiceList(f: TripFull, choice: TravelRepository.ClearChoice, onChange:
     Column {
         row("Activities", f.itinerary.size, choice.activities) { choice.copy(activities = it) }
         row("Planned places", f.places.size, choice.places) { choice.copy(places = it) }
-        row("Flights & transport", f.transports.size, choice.transports) { choice.copy(transports = it) }
-        row("Hotel stays", f.lodgings.size, choice.lodgings) { choice.copy(lodgings = it) }
+        if (includeBookings) {
+            row("Flights & transport", f.transports.size, choice.transports) { choice.copy(transports = it) }
+            row("Hotel stays", f.lodgings.size, choice.lodgings) { choice.copy(lodgings = it) }
+        }
         row("Trip documents", docs, choice.documents) { choice.copy(documents = it) }
     }
 }
@@ -67,11 +69,9 @@ fun ClearItineraryDialog(f: TripFull, onDismiss: () -> Unit, onCleared: () -> Un
         text = {
             Column {
                 if (!sure) {
-                    Text("Choose what to delete from “${f.trip.name}”. Expenses, journal, checklist and photos are kept.",
+                    Text("Choose what to delete from the itinerary of “${f.trip.name}”. Bookings, expenses, journal, checklist and photos are kept.",
                         fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     ClearChoiceList(f, choice) { choice = it }
-                    if (choice.transports || choice.lodgings) Text("Uploaded tickets attached to deleted bookings are deleted too.",
-                        fontSize = 12.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 6.dp))
                 } else {
                     Text("This can’t be undone. Tip: Settings → Backup & restore → Back up now keeps a copy first.", fontSize = 13.sp)
                     Text("Afterwards you can import a new itinerary with AI.", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
