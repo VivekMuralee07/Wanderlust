@@ -299,26 +299,60 @@ private fun FeatureCard(emoji: String, title: String, body: String, colors: List
 }
 
 private fun LazyListScope.bookings(f: TripFull, nav: NavHostController) {
+    // Bookings are their own section: added by uploading tickets/confirmations or by hand — never from the itinerary.
     item {
-        OutlinedButton(onClick = { nav.navigate(Routes.scan(f.trip.id, "bookings")) }, modifier = Modifier.padding(horizontal = 20.dp).fillMaxWidth()) {
-            Text("✨  Import tickets & hotel confirmations (AI)")
+        GlassCard(Modifier.padding(horizontal = 20.dp).fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Add flights, transport & hotels", fontWeight = FontWeight.SemiBold)
+                Text("Upload e-tickets, boarding passes or hotel confirmations (PDFs or photos, several at once) and AI fills in each booking — or add one by hand.",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.material3.Button(onClick = { nav.navigate(Routes.scan(f.trip.id, "bookings")) }, modifier = Modifier.weight(1f)) {
+                        Text("✨ Upload (AI)", maxLines = 1)
+                    }
+                    var manual by remember { mutableStateOf(false) }
+                    Box(Modifier.weight(1f)) {
+                        OutlinedButton(onClick = { manual = true }, modifier = Modifier.fillMaxWidth()) { Text("＋ Add manually") }
+                        DropdownMenu(expanded = manual, onDismissRequest = { manual = false }) {
+                            DropdownMenuItem(text = { Text("✈️  Flight / transport") }, onClick = { manual = false; nav.navigate(Routes.transport(f.trip.id)) })
+                            DropdownMenuItem(text = { Text("🏨  Hotel / stay") }, onClick = { manual = false; nav.navigate(Routes.lodging(f.trip.id)) })
+                        }
+                    }
+                }
+            }
         }
     }
-    if (f.transports.isEmpty() && f.lodgings.isEmpty()) item {
-        EmptyState("🎫", "No bookings yet", "Upload your flight and hotel tickets — pick several at once and AI fills in each booking.")
-    }
     val p = palette(f.trip.themeIndex)
-    if (f.transports.isNotEmpty()) item { SmallLabel("Transport", Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) }
+    item {
+        BookingSectionHeader("✈️  Flights & transport", f.transports.size,
+            onUpload = { nav.navigate(Routes.scan(f.trip.id, "bookings")) }, onAdd = { nav.navigate(Routes.transport(f.trip.id)) })
+        if (f.transports.isEmpty()) Text("No flights or transport yet.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+    }
     items(f.transports, key = { "t${it.id}" }) { t ->
         Box(Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
             BoardingPass(t, p, f.attachments.filter { it.ownerType == OwnerType.TRANSPORT && it.ownerId == t.id }) { nav.navigate(Routes.transport(f.trip.id, t.id)) }
         }
     }
-    if (f.lodgings.isNotEmpty()) item { SmallLabel("Stays", Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) }
+    item {
+        BookingSectionHeader("🏨  Hotels & stays", f.lodgings.size,
+            onUpload = { nav.navigate(Routes.scan(f.trip.id, "bookings")) }, onAdd = { nav.navigate(Routes.lodging(f.trip.id)) })
+        if (f.lodgings.isEmpty()) Text("No hotels or stays yet.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+    }
     items(f.lodgings, key = { "l${it.id}" }) { l ->
         Box(Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
             StayCard(l, f.attachments.filter { it.ownerType == OwnerType.LODGING && it.ownerId == l.id }) { nav.navigate(Routes.lodging(f.trip.id, l.id)) }
         }
+    }
+}
+
+@Composable
+private fun BookingSectionHeader(title: String, count: Int, onUpload: () -> Unit, onAdd: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title + if (count > 0) " · $count" else "", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        TextButton(onClick = onUpload) { Text("Upload") }
+        TextButton(onClick = onAdd) { Text("＋ Add") }
     }
 }
 
@@ -329,7 +363,7 @@ private fun LazyListScope.plan(f: TripFull, nav: NavHostController, weather: com
             OutlinedButton(onClick = { nav.navigate(Routes.itinerary(f.trip.id)) }, modifier = Modifier.weight(1f)) { Text("🗺️  Visual view") }
             OutlinedButton(onClick = { nav.navigate(Routes.scan(f.trip.id, "itinerary")) }, modifier = Modifier.weight(1f)) { Text("✨  Import (AI)") }
         }
-        if (f.itinerary.isNotEmpty() || f.places.isNotEmpty() || f.transports.isNotEmpty() || f.lodgings.isNotEmpty()) {
+        if (f.itinerary.isNotEmpty() || f.places.isNotEmpty()) {
             var clear by remember { mutableStateOf(false) }
             TextButton(onClick = { clear = true }, modifier = Modifier.padding(horizontal = 12.dp)) {
                 Text("🗑  Clear itinerary…", color = MaterialTheme.colorScheme.error)
@@ -342,7 +376,7 @@ private fun LazyListScope.plan(f: TripFull, nav: NavHostController, weather: com
         GlassCard(Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (d.index >= 1) "Day ${d.index}" else "Travel day", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = MaterialTheme.colorScheme.secondary)
+                    Text(if (d.index >= 1) "Day ${d.index}" else "Before trip", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = MaterialTheme.colorScheme.secondary)
                     Spacer(Modifier.width(10.dp))
                     Text(d.date.format(dayFmt), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.weight(1f))
@@ -364,7 +398,6 @@ private fun LazyListScope.plan(f: TripFull, nav: NavHostController, weather: com
                         if (e.kind == EventKind.PLACE) weather.places[e.refId]?.let { com.wanderlust.app.weather.PlaceWeatherBadge(it) }
                     }
                 }
-                d.sleepingAt?.let { Text("🌙  $it", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp)) }
             }
         }
     }

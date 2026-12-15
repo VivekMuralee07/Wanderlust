@@ -73,8 +73,7 @@ object ItineraryPdf {
                     canvas.drawText(full.trip.name, M, ty + 12f, text(13f, 0xEEFFFFFF.toInt())); ty += 18f
                 }
                 canvas.drawText(dateRange(full.trip.startDate, full.trip.endDate), M, ty + 14f, text(12f, 0xDDFFFFFF.toInt()))
-                val flights = full.transports.count { TransportType.of(it.type) == TransportType.PLANE }
-                canvas.drawText("$flights flights  ·  ${full.lodgings.size} stays  ·  ${full.places.size} places", M, 210f, text(11f, 0xFFFFFFFF.toInt(), bold = true))
+                canvas.drawText("${full.itinerary.size} activities  ·  ${full.places.size} places", M, 210f, text(11f, 0xFFFFFFFF.toInt(), bold = true))
                 y = 262f
             } else {
                 canvas.drawRect(0f, 0f, W.toFloat(), 6f, Paint().apply { shader = LinearGradient(0f, 0f, W.toFloat(), 0f, c1, c2, Shader.TileMode.CLAMP) })
@@ -114,11 +113,11 @@ object ItineraryPdf {
         val it = ItineraryBuilder.build(full)
         it.days.forEach { d ->
             val w = weather.days[d.date]
-            dayHeader(if (d.index >= 1) "DAY ${d.index}" else "TRAVEL", d.date.format(longDayFmt),
+            dayHeader(if (d.index >= 1) "DAY ${d.index}" else "BEFORE", d.date.format(longDayFmt),
                 listOfNotNull(weather.spotsOn(d.date).takeIf { it.isNotEmpty() }?.joinToString("  ") { s -> "${s.weather.emoji} ${s.label} ${s.weather.temps()}" }
                     ?.let { it + if (weather.spotsOn(d.date).all { s -> s.weather.typical }) " (typical)" else "" }
                     ?: w?.let { "${it.emoji} ${it.label} ${it.temps()}" + (it.place.takeIf { p -> p.isNotBlank() }?.let { p -> " in $p" } ?: "") + if (it.typical) " (typical)" else "" },
-                    d.sleepingAt?.let { "Staying at $it" }).joinToString("   ·   ").ifBlank { null })
+                ).joinToString("   ·   ").ifBlank { null })
             if (d.events.isEmpty()) { ensure(20f); canvas.drawText("Free day — wander, rest, explore.", M + 96f, y + 10f, text(10f, gray)); y += 22f }
             d.events.forEachIndexed { i, e -> event(e, i == d.events.lastIndex) }
             y += 12f
