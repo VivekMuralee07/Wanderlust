@@ -22,7 +22,7 @@ import com.wanderlust.app.ui.theme.Display
 
 /** Minimal Markdown renderer for AI answers: headings, bullets, numbered lists, **bold**, *italic*, `code`. */
 @Composable
-fun MarkdownText(md: String, modifier: Modifier = Modifier, color: Color = Color.White) {
+fun MarkdownText(md: String, modifier: Modifier = Modifier, color: Color = androidx.compose.material3.LocalContentColor.current) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         md.lines().forEach { raw ->
             val line = raw.trimEnd()
@@ -57,7 +57,7 @@ private fun inline(s: String): AnnotatedString = buildAnnotatedString {
             }
             s[i] == '`' && s.indexOf('`', i + 1) > 0 -> {
                 val end = s.indexOf('`', i + 1)
-                withStyle(SpanStyle(background = Color.White.copy(alpha = 0.1f))) { append(s.substring(i + 1, end)) }
+                withStyle(SpanStyle(background = Color(0x22888888))) { append(s.substring(i + 1, end)) }
                 i = end + 1
             }
             s[i] == '*' && i + 1 < s.length && s[i + 1] != ' ' && s.indexOf('*', i + 1) > 0 -> {

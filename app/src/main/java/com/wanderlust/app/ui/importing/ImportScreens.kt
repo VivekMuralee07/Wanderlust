@@ -80,7 +80,6 @@ import com.wanderlust.app.ui.Routes
 import com.wanderlust.app.ui.components.EmptyState
 import com.wanderlust.app.ui.components.GlassCard
 import com.wanderlust.app.ui.components.SmallLabel
-import com.wanderlust.app.ui.theme.Night
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -188,12 +187,12 @@ fun SmartImportScreen(nav: NavHostController, initialTripId: Long, initialMode: 
 
     val isItinerary = mode == ImportMode.ITINERARY
     Scaffold(
-        containerColor = Night,
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = { Text(if (isItinerary) "Import itinerary" else "Import bookings") },
                 navigationIcon = { IconButton(onClick = { files.forEach { File(it.path).delete() }; onDone(); nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Night),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
         },
     ) { pad ->
@@ -343,11 +342,11 @@ fun ShareImportScreen(nav: NavHostController, shared: SharedPayload?, onConsumed
     }
 
     Scaffold(
-        containerColor = Night,
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(title = { Text("${shared.uris.size} photo${if (shared.uris.size == 1) "" else "s"} shared") },
                 navigationIcon = { IconButton(onClick = { onConsumed(); nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Night))
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background))
         },
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

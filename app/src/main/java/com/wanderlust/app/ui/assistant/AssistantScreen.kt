@@ -58,7 +58,6 @@ import com.wanderlust.app.ui.components.EmptyState
 import com.wanderlust.app.ui.components.MarkdownText
 import com.wanderlust.app.ui.theme.Coral
 import com.wanderlust.app.ui.theme.Display
-import com.wanderlust.app.ui.theme.Night
 import com.wanderlust.app.ui.theme.Violet
 import kotlinx.coroutines.launch
 
@@ -135,7 +134,7 @@ fun AssistantScreen(vm: AssistantViewModel = viewModel()) {
     LaunchedEffect(Unit) { vm.load(app) }
     LaunchedEffect(vm.messages.size, vm.busy, vm.streaming.length / 200) { if (vm.messages.isNotEmpty()) list.animateScrollToItem(list.layoutInfo.totalItemsCount.coerceAtLeast(1) - 1) }
 
-    Column(Modifier.fillMaxSize().background(Night).imePadding()) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).imePadding()) {
         Row(Modifier.statusBarsPadding().padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(42.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Violet, Coral))), contentAlignment = Alignment.Center) { Text("✨", fontSize = 20.sp) }
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
@@ -151,7 +150,7 @@ fun AssistantScreen(vm: AssistantViewModel = viewModel()) {
                     else EmptyState("🧭", "Ask me anything about travel", "I can see your trips, look things up on the web, and add plans, places and packing items for you.")
                 }
                 items(suggestions) { s ->
-                    Text(s, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White.copy(alpha = 0.06f))
+                    Text(s, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(com.wanderlust.app.ui.theme.glass(0.06f))
                         .clickable(enabled = settings.aiEnabled) { vm.send(app, s) }.padding(14.dp), fontSize = 14.sp)
                 }
             }
@@ -187,7 +186,7 @@ private fun Bubble(m: ChatMessage) {
                     when {
                         m.isError -> Brush.linearGradient(listOf(Color(0xFF5A1F2B), Color(0xFF5A1F2B)))
                         m.fromUser -> Brush.linearGradient(listOf(Coral, Violet))
-                        else -> Brush.linearGradient(listOf(Color.White.copy(alpha = 0.09f), Color.White.copy(alpha = 0.06f)))
+                        else -> Brush.linearGradient(listOf(com.wanderlust.app.ui.theme.glass(0.09f), com.wanderlust.app.ui.theme.glass(0.06f)))
                     }
                 ).padding(14.dp)
         ) {

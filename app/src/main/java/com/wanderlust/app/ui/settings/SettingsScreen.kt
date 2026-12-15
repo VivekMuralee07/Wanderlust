@@ -1,5 +1,7 @@
 package com.wanderlust.app.ui.settings
 
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.widthIn
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
@@ -45,7 +47,6 @@ import com.wanderlust.app.LocalApp
 import com.wanderlust.app.data.AppSettings
 import com.wanderlust.app.ui.components.GlassCard
 import com.wanderlust.app.ui.components.SmallLabel
-import com.wanderlust.app.ui.theme.Night
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -65,17 +66,17 @@ fun SettingsScreen(nav: NavHostController) {
     }
 
     Scaffold(
-        containerColor = Night,
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = { Text("Settings") },
                 navigationIcon = { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 actions = { TextButton(onClick = ::save) { Text("Save") } },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Night),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
         },
     ) { pad ->
-        Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).wrapContentWidth().widthIn(max = 680.dp).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             SmallLabel("You")
             OutlinedTextField(name, { name = it }, label = { Text("Your name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             OutlinedTextField(home, { home = it }, label = { Text("Home city") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
@@ -104,6 +105,9 @@ fun SettingsScreen(nav: NavHostController) {
                     Text(label)
                 }
             }
+
+            SmallLabel("Appearance")
+            AppearanceCard()
 
             SmallLabel("Preferences")
             PreferencesCard()

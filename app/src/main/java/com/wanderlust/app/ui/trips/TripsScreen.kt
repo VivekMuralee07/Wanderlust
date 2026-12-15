@@ -1,5 +1,10 @@
 package com.wanderlust.app.ui.trips
 
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import com.wanderlust.app.ui.components.sharedTripCover
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -13,8 +18,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -50,7 +53,6 @@ import com.wanderlust.app.ui.components.Pill
 import com.wanderlust.app.ui.components.TripCover
 import com.wanderlust.app.ui.theme.Coral
 import com.wanderlust.app.ui.theme.Display
-import com.wanderlust.app.ui.theme.Night
 
 private enum class Filter(val label: String) { ALL("All"), UPCOMING("Upcoming"), PLANNING("Planning"), PAST("Past"), ARCHIVED("Archived") }
 
@@ -71,13 +73,13 @@ fun TripsScreen(nav: NavHostController) {
     }
 
     Scaffold(
-        containerColor = Night,
+        containerColor = MaterialTheme.colorScheme.background,
         floatingActionButton = {
             ExtendedFloatingActionButton(onClick = { nav.navigate(Routes.tripEdit(0)) }, icon = { Icon(Icons.Default.Add, null) }, text = { Text("New trip") })
         },
     ) { pad ->
-        LazyColumn(Modifier.fillMaxSize().padding(pad), contentPadding = PaddingValues(bottom = 96.dp)) {
-            item {
+        LazyVerticalGrid(GridCells.Adaptive(minSize = 340.dp), Modifier.fillMaxSize().padding(pad), contentPadding = PaddingValues(bottom = 96.dp)) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 16.dp)) {
                     Text("Your trips", style = MaterialTheme.typography.displaySmall)
                     Spacer(Modifier.height(12.dp))
@@ -87,13 +89,13 @@ fun TripsScreen(nav: NavHostController) {
                 }
             }
             if (shown.isEmpty()) {
-                item { EmptyState("🧳", "No trips here yet", "Create a trip to start tracking flights, hotels and plans.") }
+                item(span = { GridItemSpan(maxLineSpan) }) { EmptyState("🧳", "No trips here yet", "Create a trip to start tracking flights, hotels and plans.") }
             }
             items(shown, key = { it.id }) { trip ->
                 val status = TravelRepository.tripStatus(trip)
                 TripCover(
                     trip,
-                    Modifier.padding(horizontal = 20.dp, vertical = 8.dp).fillMaxWidth().height(180.dp)
+                    Modifier.padding(horizontal = 20.dp, vertical = 8.dp).sharedTripCover(trip.id).fillMaxWidth().height(180.dp)
                         .clip(RoundedCornerShape(26.dp)).clickable { nav.navigate(Routes.trip(trip.id)) },
                 ) {
                     Row(Modifier.align(Alignment.TopStart).padding(14.dp)) {

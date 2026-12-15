@@ -33,7 +33,7 @@ import java.time.format.DateTimeFormatter
 fun SpotChip(spot: Spot, modifier: Modifier = Modifier) {
     val w = spot.weather
     Row(
-        modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.08f)).padding(horizontal = 10.dp, vertical = 4.dp),
+        modifier.clip(RoundedCornerShape(50)).background(com.wanderlust.app.ui.theme.glass(0.08f)).padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(w.emoji, fontSize = 14.sp)

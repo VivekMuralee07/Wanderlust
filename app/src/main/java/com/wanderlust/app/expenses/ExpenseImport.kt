@@ -62,7 +62,6 @@ import com.wanderlust.app.data.Expense
 import com.wanderlust.app.data.ExpenseCategory
 import com.wanderlust.app.domain.dayFmt
 import com.wanderlust.app.ui.components.GlassCard
-import com.wanderlust.app.ui.theme.Night
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -162,12 +161,12 @@ fun ExpenseImportScreen(nav: NavHostController, tripId: Long) {
     }
 
     Scaffold(
-        containerColor = Night,
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = { Text("Import receipts & bills") },
                 navigationIcon = { IconButton(onClick = { files.forEach { File(it.path).delete() }; nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Night),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
         },
     ) { pad ->

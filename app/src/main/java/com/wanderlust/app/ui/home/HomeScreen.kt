@@ -1,5 +1,16 @@
 package com.wanderlust.app.ui.home
 
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.material.icons.filled.ConfirmationNumber
+import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.Payments
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.wanderlust.app.ui.components.sharedTripCover
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -120,7 +131,7 @@ fun HomeScreen(nav: NavHostController) {
 
     Box(Modifier.fillMaxSize().background(Night)) {
         AuroraBackground()
-        LazyColumn(contentPadding = PaddingValues(bottom = 32.dp)) {
+        LazyColumn(Modifier.fillMaxSize().wrapContentWidth().widthIn(max = 760.dp), contentPadding = PaddingValues(bottom = 32.dp)) {
             item {
                 Header(settings.travelerName, onSettings = { nav.navigate(Routes.SETTINGS) })
             }
@@ -131,7 +142,8 @@ fun HomeScreen(nav: NavHostController) {
                 FlightPath(Modifier.fillMaxWidth().height(70.dp).padding(horizontal = 20.dp))
             }
             item {
-                if (hero != null) HeroTrip(hero, transports) { nav.navigate(Routes.trip(hero.id)) }
+                if (hero != null && TravelRepository.tripStatus(hero) == TripStatus.ONGOING) TodayHero(hero, nav)
+                else if (hero != null) HeroTrip(hero, transports) { nav.navigate(Routes.trip(hero.id)) }
                 else EmptyHero { nav.navigate(Routes.tripEdit(0)) }
             }
             item {
@@ -246,7 +258,7 @@ private fun HeroTrip(trip: Trip, transports: List<Transport>, onClick: () -> Uni
     val target = Countdowns.target(trip, transports)
     TripCover(
         trip,
-        Modifier.padding(horizontal = 20.dp).fillMaxWidth().height(360.dp).clip(RoundedCornerShape(32.dp)).clickable(onClick = onClick),
+        Modifier.padding(horizontal = 20.dp).sharedTripCover(trip.id).fillMaxWidth().height(360.dp).clip(RoundedCornerShape(32.dp)).clickable(onClick = onClick),
     ) {
         Column(Modifier.fillMaxSize().padding(22.dp)) {
             Row {
@@ -267,7 +279,6 @@ private fun HeroTrip(trip: Trip, transports: List<Transport>, onClick: () -> Uni
                 LiveCountdown(target)
             } else if (status == TripStatus.ONGOING) {
                 Text("Enjoy every moment ✨  Tap to see today’s plan", color = Color.White, fontWeight = FontWeight.SemiBold)
-                HeroTodayWeather(trip.id)
             }
         }
     }
@@ -327,7 +338,7 @@ private fun TripCarousel(trips: List<Trip>, onClick: (Trip) -> Unit) {
                     val scale = lerp(1f, 0.88f, offset)
                     scaleX = scale; scaleY = scale; alpha = lerp(1f, 0.6f, offset)
                 }
-                .fillMaxWidth().height(200.dp).clip(RoundedCornerShape(26.dp)).clickable { onClick(trip) },
+                .sharedTripCover(trip.id).fillMaxWidth().height(200.dp).clip(RoundedCornerShape(26.dp)).clickable { onClick(trip) },
         ) {
             Column(Modifier.align(Alignment.BottomStart).padding(18.dp)) {
                 Pill(Countdowns.label(trip))
@@ -369,16 +380,76 @@ private fun PastTripRow(trip: Trip, onClick: () -> Unit) {
     }
 }
 
-/** During a trip: today's weather at the places planned for today. */
+/**
+ * "Today" mode, shown on Home while a trip is underway: what's next (with a live "in 45 min"), the rest of
+ * today's plan, weather at today's places, departures and tonight's hotel, plus one-tap actions.
+ */
 @Composable
-private fun HeroTodayWeather(tripId: Long) {
+private fun TodayHero(trip: Trip, nav: NavHostController) {
     val app = LocalApp.current
-    val full by remember(tripId) { app.repo.tripFull(tripId) }.collectAsState(initial = null)
+    val full by remember(trip.id) { app.repo.tripFull(trip.id) }.collectAsState(initial = null)
     val f = full ?: return
+    var now by remember { mutableStateOf(java.time.LocalDateTime.now()) }
+    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(30_000); now = java.time.LocalDateTime.now() } }
+    val today = now.toLocalDate()
     val weather by com.wanderlust.app.weather.rememberTripWeather(f)
-    val spots = weather.spotsOn(java.time.LocalDate.now())
-    if (spots.isEmpty()) return
-    Spacer(Modifier.height(8.dp))
-    Text("Today: " + spots.take(3).joinToString("   ") { "${it.weather.emoji} ${it.label} ${it.weather.temps()}" },
-        color = Color.White, fontSize = 13.sp, maxLines = 2)
+    val day = com.wanderlust.app.domain.ItineraryBuilder.build(f).days.firstOrNull { it.date == today }
+    val events = day?.events.orEmpty()
+    val next = events.firstOrNull { it.time != null && !it.time.isBefore(now.toLocalTime()) }
+    val departures = f.transports.filter { it.departure?.toLocalDate() == today }.sortedBy { it.departure }
+    val tonight = f.lodgings.firstOrNull { l -> val ci = l.checkIn?.toLocalDate(); val co = l.checkOut?.toLocalDate(); ci != null && !today.isBefore(ci) && (co == null || today.isBefore(co)) }
+    val spots = weather.spotsOn(today)
+    val dayNo = trip.startDate?.let { java.time.temporal.ChronoUnit.DAYS.between(it, today) + 1 } ?: 1
+    val len = trip.startDate?.let { java.time.temporal.ChronoUnit.DAYS.between(it, trip.endDate ?: it) + 1 } ?: 1
+
+    TripCover(trip, Modifier.padding(horizontal = 20.dp).sharedTripCover(trip.id).fillMaxWidth().clip(RoundedCornerShape(32.dp))
+        .clickable { nav.navigate(Routes.trip(trip.id, "PLAN")) }) {
+        Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.35f)))
+        Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Pill("● DAY $dayNo OF $len", color = Coral)
+                Spacer(Modifier.width(8.dp))
+                Text(spots.firstOrNull()?.label ?: trip.destination, color = Color.White.copy(alpha = 0.9f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Text("Today", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 44.sp, color = Color.White)
+            if (next != null) {
+                val mins = java.time.Duration.between(now.toLocalTime(), next.time).toMinutes()
+                Text(if (mins < 1) "Now" else if (mins < 60) "Next · in $mins min" else "Next · at ${next.time!!.format(com.wanderlust.app.domain.timeFmt)}",
+                    color = Gold, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Text("${next.emoji}  ${next.title}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            } else if (events.isEmpty()) {
+                Text("A free day — wander and enjoy ✨", color = Color.White, fontWeight = FontWeight.SemiBold)
+            }
+            events.filter { it != next }.take(4).forEach { e ->
+                val past = e.time != null && e.time.isBefore(now.toLocalTime())
+                Row(Modifier.graphicsLayer { alpha = if (past) 0.5f else 0.9f }) {
+                    Text(e.time?.format(com.wanderlust.app.domain.timeFmt) ?: "··:··", color = Color.White, fontSize = 13.sp, modifier = Modifier.width(52.dp))
+                    Text("${e.emoji}  ${e.title}", color = Color.White, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            if (spots.isNotEmpty()) Text(spots.take(3).joinToString("   ") { "${it.weather.emoji} ${it.label} ${it.weather.temps()}" }, color = Color.White, fontSize = 13.sp)
+            departures.forEach { d ->
+                Text("${TransportType.of(d.type).emoji}  ${listOf(d.flightNumber, d.toCode.ifBlank { d.toLocation }).filter { it.isNotBlank() }.joinToString(" → ")} departs ${d.departure!!.format(com.wanderlust.app.domain.timeFmt)}",
+                    color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+            tonight?.let { Text("🌙  Tonight: ${it.name}", color = Color.White.copy(alpha = 0.9f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                TodayAction(Icons.Default.Payments, "Expense") { nav.navigate(Routes.expense(trip.id)) }
+                TodayAction(Icons.Default.EditNote, "Journal") { nav.navigate(Routes.journal(trip.id)) }
+                TodayAction(Icons.Default.ConfirmationNumber, "Tickets") { nav.navigate(Routes.trip(trip.id, "BOOKINGS")) }
+                TodayAction(Icons.Default.Map, "Plan") { nav.navigate(Routes.trip(trip.id, "PLAN")) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.TodayAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Column(
+        Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(Color.White.copy(alpha = 0.16f)).clickable(onClick = onClick).padding(vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(icon, null, tint = Color.White)
+        Text(label, color = Color.White, fontSize = 11.sp)
+    }
 }

@@ -8,9 +8,9 @@ The data model and feature set follow the open-source [AdventureLog](https://git
 
 ## Screenshots
 
-| Home | Trip | Bookings | Visual itinerary | Journal summary |
-|---|---|---|---|---|
-| ![](docs/screenshots/01_home.png) | ![](docs/screenshots/02_trip_overview.png) | ![](docs/screenshots/03_trip_bookings.png) | ![](docs/screenshots/04_visual_itinerary.png) | ![](docs/screenshots/05_journal_summary.png) |
+| Home | Today mode | Trip | Light theme | Bookings | Visual itinerary | Journal summary |
+|---|---|---|---|---|---|---|
+| ![](docs/screenshots/01_home.png) | ![](docs/screenshots/15_today_mode.png) | ![](docs/screenshots/02_trip_overview.png) | ![](docs/screenshots/12_light_overview.png) | ![](docs/screenshots/03_trip_bookings.png) | ![](docs/screenshots/04_visual_itinerary.png) | ![](docs/screenshots/05_journal_summary.png) |
 
 *(Rendered with Robolectric from the real screens, using sample data.)*
 
@@ -18,6 +18,7 @@ The data model and feature set follow the open-source [AdventureLog](https://git
 
 | Feature | Details |
 |---|---|
+| **Design** | Five-tab trip screen (Overview · Plan · Bookings · Money · Memories) with a pinned tab bar and a cover that collapses into a compact title bar. **Today mode** on Home during a trip: what's next and when, today's plan, weather, departures, tonight's hotel and one-tap actions. **Light / dark / follow system** themes, plus **Material You** colours. Fraunces and Inter typefaces. Trip cards expand into the trip screen. **Swipe left to delete** with Undo. Animated tabs and checklist. First-launch setup. Tablet and landscape layouts. |
 | **Striking home screen** | Animated aurora background with twinkling stars, a plane flying along a dashed route, a hero card for your next trip with a **live countdown (days · hrs · min · sec)**, a carousel of upcoming trips, quick actions, travel stats, a polaroid-style memories strip and "Relive" for past trips. |
 | **Trips** (AdventureLog *Collections*) | Name, destination, dates, description, cover photo or a generated gradient "postcard" in 7 colour themes. Filters: upcoming, planning, past, archived. |
 | **Flight & transport tickets** (AdventureLog *Transportation*) | Plane, train, bus, car, ferry and more. Fields: flight number, from/to with airport codes, departure/arrival, booking ref (PNR), seat, gate. Shown as **boarding-pass cards**. |
@@ -141,4 +142,4 @@ Database changes go through Room migrations (`autoMigrations` in `Database.kt`, 
 
 Weather by [Open-Meteo](https://open-meteo.com) · Exchange rates by [ExchangeRate-API](https://www.exchangerate-api.com)
 
-Maps © OpenStreetMap contributors. Country outlines: Natural Earth (public domain).
+Maps © OpenStreetMap contributors. Country outlines: Natural Earth (public domain). Fonts: Fraunces and Inter (SIL Open Font License, see `app/src/main/assets/licenses`).

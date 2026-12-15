@@ -112,7 +112,7 @@ fun ExpensesTab(f: TripFull, nav: NavHostController) {
                         modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)))
                     Row(Modifier.padding(top = 6.dp)) {
                         Text(if (frac > 1f) "Over budget by ${ExchangeRates.format(total - budget, home)}" else "${ExchangeRates.format(budget - total, home)} left",
-                            fontSize = 13.sp, color = if (frac > 1f) Coral else Color.White, modifier = Modifier.weight(1f))
+                            fontSize = 13.sp, color = if (frac > 1f) Coral else MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
                         Text("Budget ${ExchangeRates.format(budget, home)}", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -138,7 +138,13 @@ fun ExpensesTab(f: TripFull, nav: NavHostController) {
         if (f.expenses.isEmpty()) EmptyState("💸", "No expenses yet", "Upload receipt PDFs or photos and AI fills in the amount, currency, date and category — or tap + to add one by hand.")
         f.expenses.groupBy { it.date }.toSortedMap(compareByDescending { it }).forEach { (date, list) ->
             Row { SmallLabel(date.format(dayFmt), Modifier.weight(1f)); Text(ExchangeRates.format(list.filter { it.homeCurrency == home }.sumOf { it.amountHome }, home), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            list.forEach { e -> ExpenseRow(e) { nav.navigate(Routes.expense(f.trip.id, e.id)) } }
+            list.forEach { e ->
+                androidx.compose.runtime.key(e.id) {
+                    com.wanderlust.app.ui.components.SwipeToDelete("e${e.id}", e.title, { app.repo.deleteExpense(e) }) {
+                        ExpenseRow(e) { nav.navigate(Routes.expense(f.trip.id, e.id)) }
+                    }
+                }
+            }
         }
         Text("Exchange rates by ExchangeRate-API (open.er-api.com)", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -168,7 +174,7 @@ private fun ExpenseRow(e: Expense, onClick: () -> Unit) {
     val c = ExpenseCategory.of(e.category)
     GlassCard(Modifier.fillMaxWidth(), corner = 18.dp, onClick = onClick) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.08f)), contentAlignment = Alignment.Center) { Text(c.emoji, fontSize = 20.sp) }
+            Box(Modifier.size(40.dp).clip(CircleShape).background(com.wanderlust.app.ui.theme.glass(0.08f)), contentAlignment = Alignment.Center) { Text(c.emoji, fontSize = 20.sp) }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(e.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)

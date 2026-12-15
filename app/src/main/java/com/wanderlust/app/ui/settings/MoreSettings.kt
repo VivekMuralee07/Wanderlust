@@ -198,3 +198,26 @@ fun BackupCard() {
     }
 }
 
+
+
+/** Theme: dark / light / follow system, plus Material You colors on Android 12+. */
+@Composable
+fun AppearanceCard() {
+    val app = LocalApp.current
+    val s by app.settings.state.collectAsState()
+    GlassCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Theme")
+            com.wanderlust.app.ui.components.SegmentedPills(
+                com.wanderlust.app.ui.theme.ThemeMode.entries.map { it.name to it.label }, s.themeMode,
+                { m -> app.settings.update { it.copy(themeMode = m) } },
+            )
+            ToggleRow(
+                "Material You colors",
+                if (android.os.Build.VERSION.SDK_INT >= 31) "Match the app’s colors to your wallpaper" else "Needs Android 12 or newer",
+                s.dynamicColor && android.os.Build.VERSION.SDK_INT >= 31,
+            ) { on -> if (android.os.Build.VERSION.SDK_INT >= 31) app.settings.update { it.copy(dynamicColor = on) } }
+            Text("Home, the visual itinerary and the trip story keep their immersive dark look.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
