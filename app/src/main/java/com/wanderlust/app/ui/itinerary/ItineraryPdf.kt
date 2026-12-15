@@ -115,7 +115,9 @@ object ItineraryPdf {
         it.days.forEach { d ->
             val w = weather.days[d.date]
             dayHeader(if (d.index >= 1) "DAY ${d.index}" else "TRAVEL", d.date.format(longDayFmt),
-                listOfNotNull(w?.let { "${it.emoji} ${it.label} ${it.temps()}" + (it.place.takeIf { p -> p.isNotBlank() }?.let { p -> " in $p" } ?: "") + if (it.typical) " (typical)" else "" },
+                listOfNotNull(weather.spotsOn(d.date).takeIf { it.isNotEmpty() }?.joinToString("  ") { s -> "${s.weather.emoji} ${s.label} ${s.weather.temps()}" }
+                    ?.let { it + if (weather.spotsOn(d.date).all { s -> s.weather.typical }) " (typical)" else "" }
+                    ?: w?.let { "${it.emoji} ${it.label} ${it.temps()}" + (it.place.takeIf { p -> p.isNotBlank() }?.let { p -> " in $p" } ?: "") + if (it.typical) " (typical)" else "" },
                     d.sleepingAt?.let { "Staying at $it" }).joinToString("   ·   ").ifBlank { null })
             if (d.events.isEmpty()) { ensure(20f); canvas.drawText("Free day — wander, rest, explore.", M + 96f, y + 10f, text(10f, gray)); y += 22f }
             d.events.forEachIndexed { i, e -> event(e, i == d.events.lastIndex) }

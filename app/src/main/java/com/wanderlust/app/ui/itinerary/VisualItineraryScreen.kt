@@ -144,7 +144,7 @@ fun VisualItineraryScreen(nav: NavHostController, tripId: Long) {
             if (itinerary.days.isEmpty() && itinerary.unscheduled.isEmpty()) item {
                 EmptyState("🧭", "Your itinerary is empty", "Add trip dates, flights, hotels and places — they’ll appear here on a beautiful timeline.")
             }
-            itemsIndexed(itinerary.days, key = { _, d -> d.date.toString() }) { i, d -> DayBlock(d, p, i, weather.days[d.date], weather.places) }
+            itemsIndexed(itinerary.days, key = { _, d -> d.date.toString() }) { i, d -> DayBlock(d, p, i, weather.days[d.date], weather.places, weather.spotsOn(d.date)) }
             if (itinerary.unscheduled.isNotEmpty()) item {
                 DayHeader("✦", "Anytime", "Ideas without a date yet", p)
                 itinerary.unscheduled.forEach { EventRow(it, p, isLast = it == itinerary.unscheduled.last()) }
@@ -154,15 +154,19 @@ fun VisualItineraryScreen(nav: NavHostController, tripId: Long) {
 }
 
 @Composable
-private fun DayBlock(d: ItineraryDay, p: TripPalette, index: Int, w: com.wanderlust.app.weather.DayWeather? = null, placeWeather: Map<Long, com.wanderlust.app.weather.DayWeather> = emptyMap()) {
+private fun DayBlock(d: ItineraryDay, p: TripPalette, index: Int, w: com.wanderlust.app.weather.DayWeather? = null, placeWeather: Map<Long, com.wanderlust.app.weather.DayWeather> = emptyMap(), spots: List<com.wanderlust.app.weather.Spot> = emptyList()) {
     // gentle staggered entrance
     val anim = remember { Animatable(0f) }
     LaunchedEffect(Unit) { anim.animateTo(1f, tween(450, delayMillis = (index * 60).coerceAtMost(400))) }
     Column(Modifier.graphicsLayer { alpha = anim.value; translationY = (1 - anim.value) * 60f }) {
+        // weather at every place you're visiting that day
+        val weatherLine = spots.takeIf { it.isNotEmpty() }?.joinToString("   ") { s -> "${s.weather.emoji} ${s.label} ${s.weather.temps()}" }
+            ?.let { it + if (spots.all { s -> s.weather.typical }) "  (typical)" else "" }
+            ?: w?.let { "${it.emoji} ${it.place.ifBlank { it.label }} ${it.temps()}" + if (it.typical) " (typical)" else "" }
         val sub = listOfNotNull(
-            w?.let { "${it.emoji} ${it.place.ifBlank { it.label }} ${it.temps()}" + if (it.typical) " (typical)" else "" },
+            weatherLine,
             d.sleepingAt?.let { "🌙 $it" } ?: if (d.index < 1) "Travel day" else null,
-        ).joinToString("  ·  ")
+        ).joinToString("\n")
         DayHeader(if (d.index >= 1) "${d.index}" else "✈", d.date.format(longDayFmt), sub, p)
         if (d.events.isEmpty()) {
             EventRow(TimelineEvent(EventKind.ACTIVITY, null, null, "🌿", "Free day", "Wander, rest, get lost on purpose"), p, isLast = true, muted = true)
