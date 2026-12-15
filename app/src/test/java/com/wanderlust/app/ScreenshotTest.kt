@@ -1,6 +1,7 @@
 package com.wanderlust.app
 
-import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
@@ -329,7 +330,7 @@ class ScreenshotTest {
         compose.onAllNodes(androidx.compose.ui.test.hasScrollToIndexAction())[0].performScrollToIndex(2)
         settle()
         compose.onRoot().captureRoboImage("build/screenshots/22_money_charts.png")
-        compose.onAllNodes(androidx.compose.ui.test.hasScrollToIndexAction())[0].performScrollToIndex(3)
+        compose.onAllNodes(androidx.compose.ui.test.hasScrollToIndexAction())[0].performTouchInput { swipeUp(startY = bottom * 0.8f, endY = bottom * 0.35f, durationMillis = 600) }
         settle()
         compose.onRoot().captureRoboImage("build/screenshots/23_money_split.png")
     }

@@ -12,6 +12,10 @@ The data model and feature set follow the open-source [AdventureLog](https://git
 |---|---|---|---|---|---|---|
 | ![](docs/screenshots/01_home.png) | ![](docs/screenshots/15_today_mode.png) | ![](docs/screenshots/02_trip_overview.png) | ![](docs/screenshots/12_light_overview.png) | ![](docs/screenshots/03_trip_bookings.png) | ![](docs/screenshots/04_visual_itinerary.png) | ![](docs/screenshots/05_journal_summary.png) |
 
+| Directions | Spending | Split bills | Document vault | Quick facts | Year in travel |
+|---|---|---|---|---|---|
+| ![](docs/screenshots/19_plan_directions.png) | ![](docs/screenshots/22_money_charts.png) | ![](docs/screenshots/23_money_split.png) | ![](docs/screenshots/24_vault.png) | ![](docs/screenshots/25_quick_facts.png) | ![](docs/screenshots/27_year_stats.png) |
+
 *(Rendered with Robolectric from the real screens, using sample data.)*
 
 ## Features
