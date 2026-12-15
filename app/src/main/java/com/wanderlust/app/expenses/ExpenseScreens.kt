@@ -120,28 +120,17 @@ fun ExpensesTab(f: TripFull, nav: NavHostController) {
             }
         }
         if (inHome.isNotEmpty()) {
-            GlassCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SmallLabel("By category")
-                    val byCat = inHome.groupBy { ExpenseCategory.of(it.category) }.mapValues { (_, v) -> v.sumOf { it.amountHome } }.entries.sortedByDescending { it.value }
-                    val max = byCat.maxOf { it.value }
-                    byCat.forEach { (c, v) ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("${c.emoji} ${c.label}", Modifier.width(130.dp), fontSize = 13.sp, maxLines = 1)
-                            LinearProgressIndicator(progress = { (v / max).toFloat() }, color = p.accent, modifier = Modifier.weight(1f).height(8.dp).clip(RoundedCornerShape(4.dp)))
-                            Text("  " + ExchangeRates.format(v, home), fontSize = 12.sp)
-                        }
-                    }
-                }
-            }
+            CategoryDonut(inHome, home)
+            DailyBars(inHome, home, f.trip.startDate, f.trip.endDate, budget, p.accent)
         }
+        SplitCard(f, inHome, home)
         if (f.expenses.isEmpty()) EmptyState("💸", "No expenses yet", "Upload receipt PDFs or photos and AI fills in the amount, currency, date and category — or tap + to add one by hand.")
         f.expenses.groupBy { it.date }.toSortedMap(compareByDescending { it }).forEach { (date, list) ->
             Row { SmallLabel(date.format(dayFmt), Modifier.weight(1f)); Text(ExchangeRates.format(list.filter { it.homeCurrency == home }.sumOf { it.amountHome }, home), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             list.forEach { e ->
                 androidx.compose.runtime.key(e.id) {
                     com.wanderlust.app.ui.components.SwipeToDelete("e${e.id}", e.title, { app.repo.deleteExpense(e) }) {
-                        ExpenseRow(e) { nav.navigate(Routes.expense(f.trip.id, e.id)) }
+                        ExpenseRow(e, f.trip.companionList) { nav.navigate(Routes.expense(f.trip.id, e.id)) }
                     }
                 }
             }
@@ -170,7 +159,7 @@ fun ExpensesTab(f: TripFull, nav: NavHostController) {
 }
 
 @Composable
-private fun ExpenseRow(e: Expense, onClick: () -> Unit) {
+private fun ExpenseRow(e: Expense, companions: List<String>, onClick: () -> Unit) {
     val c = ExpenseCategory.of(e.category)
     GlassCard(Modifier.fillMaxWidth(), corner = 18.dp, onClick = onClick) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -178,7 +167,12 @@ private fun ExpenseRow(e: Expense, onClick: () -> Unit) {
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(e.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(c.label + if (e.receiptPath != null) " · 🧾" else "", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val split = if (companions.isEmpty() && e.paidBy.isBlank()) "" else {
+                    val n = com.wanderlust.app.domain.Split.sharers(e, listOf(com.wanderlust.app.domain.Split.YOU) + companions).size
+                    " · paid by ${com.wanderlust.app.domain.Split.payer(e)}" + if (n > 1) " · split $n ways" else ""
+                }
+                Text(c.label + split + if (e.receiptPath != null) " · 🧾" else "", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text(ExchangeRates.format(e.amount, e.currency), fontWeight = FontWeight.Bold)
@@ -204,14 +198,17 @@ fun ExpenseEditor(nav: NavHostController, tripId: Long, id: Long) {
     var rateNote by remember { mutableStateOf("") }
     var currencyMenu by remember { mutableStateOf(false) }
     var scanning by remember { mutableStateOf(false) }
+    var companions by remember { mutableStateOf(emptyList<String>()) }
 
     LaunchedEffect(id) {
         val existing = if (id != 0L) app.repo.expense(id) else null
         val trip = app.repo.trip(tripId)
+        companions = trip?.companionList.orEmpty()
         val today = LocalDate.now()
         val date = if (trip?.startDate != null && (today.isBefore(trip.startDate) || (trip.endDate != null && today.isAfter(trip.endDate)))) trip.startDate else today
         e = existing ?: Expense(tripId = tripId, title = "", amount = 0.0, currency = prefs.getString("last_ccy_$tripId", home) ?: home,
-            amountHome = 0.0, homeCurrency = home, category = ExpenseCategory.FOOD.name, date = date)
+            amountHome = 0.0, homeCurrency = home, category = ExpenseCategory.FOOD.name, date = date,
+            splitWith = if (companions.isNotEmpty()) "*" else "")
         existing?.let { amountText = "%.2f".format(it.amount).trimEnd('0').trimEnd('.'); homeText = "%.2f".format(it.amountHome); homeEdited = true }
     }
     val ex = e ?: return
@@ -341,6 +338,39 @@ fun ExpenseEditor(nav: NavHostController, tripId: Long, id: Long) {
         SmallLabel("Category")
         ChipPicker(ExpenseCategory.entries, ExpenseCategory.of(ex.category), { "${it.emoji} ${it.label}" }) { e = ex.copy(category = it.name) }
         DateField("Date", ex.date, { it?.let { d -> e = ex.copy(date = d) } })
+        if (companions.isNotEmpty()) SplitPicker(ex, companions) { e = it }
         Field("Notes", ex.notes, { e = ex.copy(notes = it) }, singleLine = false, minLines = 2)
     }
+}
+
+/** "Paid by" and "Split between" for trips with companions. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun SplitPicker(ex: Expense, companions: List<String>, onChange: (Expense) -> Unit) {
+    val you = com.wanderlust.app.domain.Split.YOU
+    val people = listOf(you) + companions
+    SmallLabel("Paid by")
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        people.forEach { p ->
+            androidx.compose.material3.FilterChip(selected = com.wanderlust.app.domain.Split.payer(ex) == p,
+                onClick = { onChange(ex.copy(paidBy = if (p == you) "" else p)) }, label = { Text(p) })
+        }
+    }
+    val sharers = com.wanderlust.app.domain.Split.sharers(ex, people).toSet()
+    SmallLabel("Split between")
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        people.forEach { p ->
+            androidx.compose.material3.FilterChip(selected = p in sharers, onClick = {
+                val next = (if (p in sharers) sharers - p else sharers + p).ifEmpty { setOf(com.wanderlust.app.domain.Split.payer(ex)) }
+                val encoded = when {
+                    next.size == people.size -> "*"
+                    next == setOf(com.wanderlust.app.domain.Split.payer(ex)) -> ""
+                    else -> people.filter { it in next }.joinToString(",")
+                }
+                onChange(ex.copy(splitWith = encoded))
+            }, label = { Text(p) })
+        }
+    }
+    Text(if (sharers.size > 1) "Each pays an equal share (${sharers.size} ways)." else "Not shared — only ${sharers.firstOrNull() ?: you}.", fontSize = 12.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

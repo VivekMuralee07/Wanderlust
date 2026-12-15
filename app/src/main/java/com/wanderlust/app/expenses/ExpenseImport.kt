@@ -103,6 +103,7 @@ object ExpenseSaver {
                     tripId = tripId, title = d.merchant.ifBlank { ExpenseCategory.of(d.category).label },
                     amount = d.total, currency = currencyOf(d, home), amountHome = amountHome, homeCurrency = home,
                     category = d.category, date = d.date ?: fallbackDate, notes = d.notes, receiptPath = path,
+                    splitWith = if (trip?.companionList.isNullOrEmpty()) "" else "*",
                 )
             )
             saved++

@@ -21,6 +21,8 @@ data class AppSettings(
     val dynamicColor: Boolean = false,
     /** First-launch setup done. */
     val onboarded: Boolean = false,
+    /** How many hours before a flight the "leave for the airport" alert fires. */
+    val airportLeadHours: Int = 3,
 ) {
     val aiEnabled get() = anthropicApiKey.isNotBlank()
 
@@ -59,6 +61,7 @@ class SettingsStore(context: Context) {
             dynamicColor = prefs.getBoolean("dynamic_color", false),
             // people who already used the app don't need the first-launch setup
             onboarded = prefs.getBoolean("onboarded", prefs.contains("name") || stored.isNotEmpty()),
+            airportLeadHours = prefs.getInt("airport_lead", 3),
         )
         // migrate a key saved in plain text by v1.0/1.1
         if (stored.isNotEmpty() && !stored.startsWith("v1:")) runCatching { prefs.edit().putString("api_key", KeyCipher.encrypt(key)).apply() }
@@ -78,6 +81,7 @@ class SettingsStore(context: Context) {
             .putString("theme_mode", s.themeMode)
             .putBoolean("dynamic_color", s.dynamicColor)
             .putBoolean("onboarded", s.onboarded)
+            .putInt("airport_lead", s.airportLeadHours)
             .apply()
         _state.value = s
     }

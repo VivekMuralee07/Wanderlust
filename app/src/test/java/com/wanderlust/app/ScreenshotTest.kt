@@ -1,5 +1,6 @@
 package com.wanderlust.app
 
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
@@ -253,6 +254,134 @@ class ScreenshotTest {
     @Test fun journalSummary() = render("05_journal_summary") {
         val nav = rememberNavController()
         NavHost(nav, "s") { composable("s") { JournalSummaryScreen(nav, iceland) } }
+    }
+
+    /** A few more mapped stops on day 2 so directions between stops show up. */
+    private fun addMappedStops() = runBlocking {
+        val start = app.repo.trip(kyoto)!!.startDate!!
+        app.repo.savePlace(Place(tripId = kyoto, name = "Kiyomizu-dera", category = "HISTORICAL", city = "Kyoto", countryCode = "JP", countryName = "Japan",
+            latitude = 34.9949, longitude = 135.7850, visitAt = start.plusDays(1).atTime(10, 0)))
+        app.repo.savePlace(Place(tripId = kyoto, name = "Sannenzaka steps", category = "CULTURE", city = "Kyoto", countryCode = "JP", countryName = "Japan",
+            latitude = 34.9963, longitude = 135.7808, visitAt = start.plusDays(1).atTime(11, 0)))
+        app.repo.savePlace(Place(tripId = kyoto, name = "Gion Shirakawa", category = "CULTURE", city = "Kyoto", countryCode = "JP", countryName = "Japan",
+            latitude = 35.0057, longitude = 135.7757, visitAt = start.plusDays(1).atTime(17, 30)))
+    }
+
+    private fun seedOfflineCaches() {
+        val ctx = ApplicationProvider.getApplicationContext<WanderlustApp>()
+        ctx.getSharedPreferences("wanderlust_fx", android.content.Context.MODE_PRIVATE).edit()
+            .putString("rates_INR", """{"result":"success","rates":{"INR":1,"JPY":1.79,"USD":0.0118,"EUR":0.0109}}""")
+            .putLong("at_INR", System.currentTimeMillis()).apply()
+        ctx.getSharedPreferences("wanderlust_geocache", android.content.Context.MODE_PRIVATE).edit()
+            .putString("delhi", "28.5562|77.1000|Delhi|IN").putString("tokyo haneda", "35.5494|139.7798|Tokyo|JP")
+            .putString("tokyo", "35.6812|139.7671|Tokyo|JP").putString("kyoto", "34.9858|135.7588|Kyoto|JP").apply()
+    }
+
+    @Test fun planDirections() {
+        addMappedStops(); fakeWeather()
+        try {
+            render("19_tmp") { TripDetailScreen(rememberNavController(), kyoto, "PLAN") }
+            compose.onAllNodes(androidx.compose.ui.test.hasScrollToIndexAction())[0].performScrollToIndex(2)
+            settle()
+            compose.onRoot().captureRoboImage("build/screenshots/19_plan_directions.png")
+        } finally { com.wanderlust.app.weather.Weather.testOverride = null }
+    }
+
+    @Test fun planRearrange() {
+        addMappedStops()
+        runBlocking {
+            val start = app.repo.trip(kyoto)!!.startDate!!
+            app.repo.saveItinerary(ItineraryItem(tripId = kyoto, date = start.plusDays(1), time = null, title = "Find a quiet tea house", emoji = "🍵"))
+        }
+        render("20_tmp") { TripDetailScreen(rememberNavController(), kyoto, "PLAN") }
+        compose.onAllNodesWithText("Rearrange")[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        settle()
+        compose.onAllNodes(androidx.compose.ui.test.hasScrollToIndexAction())[0].performScrollToIndex(2)
+        settle()
+        compose.onRoot().captureRoboImage("build/screenshots/20_plan_rearrange.png")
+    }
+
+    @Test fun visualItineraryDirections() {
+        addMappedStops(); fakeWeather()
+        try {
+            render("21_tmp") {
+                val nav = rememberNavController()
+                NavHost(nav, "it") { composable("it") { VisualItineraryScreen(nav, kyoto) } }
+            }
+            compose.onAllNodes(androidx.compose.ui.test.hasScrollToIndexAction())[0].performScrollToIndex(4)
+            settle()
+            compose.onRoot().captureRoboImage("build/screenshots/21_visual_itinerary_directions.png")
+        } finally { com.wanderlust.app.weather.Weather.testOverride = null }
+    }
+
+    @Test fun moneyChartsAndSplit() {
+        runBlocking {
+            app.repo.saveTrip(app.repo.trip(kyoto)!!.copy(companions = "Asha,Ravi"))
+            val start = app.repo.trip(kyoto)!!.startDate!!
+            app.repo.saveExpense(com.wanderlust.app.data.Expense(tripId = kyoto, title = "Ryokan night", amount = 42000.0, currency = "JPY", amountHome = 23520.0,
+                homeCurrency = "INR", category = "LODGING", date = start.plusDays(2), paidBy = "Asha", splitWith = "*"))
+            app.repo.saveExpense(com.wanderlust.app.data.Expense(tripId = kyoto, title = "Taxi to Kinkaku-ji", amount = 3600.0, currency = "JPY", amountHome = 2016.0,
+                homeCurrency = "INR", category = "TRANSPORT", date = start.plusDays(3), paidBy = "Ravi", splitWith = "You,Ravi"))
+            app.repo.saveExpense(com.wanderlust.app.data.Expense(tripId = kyoto, title = "Nishiki market lunch", amount = 6000.0, currency = "JPY", amountHome = 3360.0,
+                homeCurrency = "INR", category = "FOOD", date = start.plusDays(3), splitWith = "*"))
+        }
+        render("22_tmp") { TripDetailScreen(rememberNavController(), kyoto, "MONEY") }
+        compose.onAllNodes(androidx.compose.ui.test.hasScrollToIndexAction())[0].performScrollToIndex(2)
+        settle()
+        compose.onRoot().captureRoboImage("build/screenshots/22_money_charts.png")
+        compose.onAllNodes(androidx.compose.ui.test.hasScrollToIndexAction())[0].performScrollToIndex(3)
+        settle()
+        compose.onRoot().captureRoboImage("build/screenshots/23_money_split.png")
+    }
+
+    @Test fun vault() {
+        runBlocking {
+            val today = LocalDate.now()
+            app.repo.saveDocument(com.wanderlust.app.data.TravelDocument(type = "PASSPORT", holder = "Alex", number = "Z4821937", country = "India",
+                expires = today.plusDays(23 + 6 + 120)))
+            app.repo.saveDocument(com.wanderlust.app.data.TravelDocument(type = "VISA", title = "Japan e-visa", holder = "Alex", number = "JV20931", country = "Japan",
+                expires = today.plusDays(26)))
+            app.repo.saveDocument(com.wanderlust.app.data.TravelDocument(type = "INSURANCE", title = "Travel insurance", holder = "Alex", number = "POL-77120",
+                expires = today.plusDays(400)))
+        }
+        render("24_vault") {
+            val nav = rememberNavController()
+            NavHost(nav, "v") { composable("v") { com.wanderlust.app.vault.VaultScreen(nav) } }
+        }
+    }
+
+    @Test fun quickFacts() {
+        seedOfflineCaches()
+        render("25_quick_facts") {
+            val nav = rememberNavController()
+            NavHost(nav, "f") { composable("f") { com.wanderlust.app.facts.QuickFactsScreen(nav, kyoto) } }
+        }
+    }
+
+    @Test fun tripStats() {
+        seedOfflineCaches()
+        render("26_trip_stats") {
+            val nav = rememberNavController()
+            NavHost(nav, "s") { composable("s") { com.wanderlust.app.stats.StatsScreen(nav, kyoto) } }
+        }
+    }
+
+    @Test fun yearStats() {
+        seedOfflineCaches()
+        runBlocking {
+            listOf("TW" to LocalDate.now().year, "SG" to LocalDate.now().year).forEach { (cc, y) ->
+                app.repo.saveCountry(com.wanderlust.app.data.VisitedCountry(countryCode = cc, name = com.wanderlust.app.data.Countries.name(cc), year = y))
+            }
+        }
+        render("27_year_stats") {
+            val nav = rememberNavController()
+            NavHost(nav, "s") { composable("s") { com.wanderlust.app.stats.StatsScreen(nav, 0L) } }
+        }
+    }
+
+    @Test fun galleryMatch() = render("28_gallery_match") {
+        val nav = rememberNavController()
+        NavHost(nav, "g") { composable("g") { com.wanderlust.app.memories.GalleryMatchScreen(nav, iceland) } }
     }
 
     @Test fun itineraryLogic(): Unit = runBlocking {

@@ -21,6 +21,11 @@ data class TimelineEvent(
     val detail: String = "",
     val refId: Long = 0,
     val optional: Boolean = false,
+    /** Hand-made position within the day (activities only); 0 = by time. */
+    val order: Int = 0,
+    /** Map position, when known (places). */
+    val lat: Double? = null,
+    val lon: Double? = null,
 )
 
 data class ItineraryDay(
@@ -70,11 +75,11 @@ object ItineraryBuilder {
             val cat = PlaceCategory.of(p.category)
             add(p.visitAt?.toLocalDate(), TimelineEvent(EventKind.PLACE, p.visitAt?.toLocalTime()?.takeIf { it != LocalTime.MIDNIGHT },
                 null, cat.emoji, p.name, listOf(cat.label, p.city.ifBlank { p.address }).filter { it.isNotBlank() }.joinToString(" · "),
-                p.notes, p.id))
+                p.notes, p.id, lat = p.latitude, lon = p.longitude))
         }
 
         full.itinerary.forEach { i ->
-            add(i.date, TimelineEvent(EventKind.ACTIVITY, i.time, i.endTime, i.emoji, i.title, "", i.notes, i.id, i.isOptional))
+            add(i.date, TimelineEvent(EventKind.ACTIVITY, i.time, i.endTime, i.emoji, i.title, "", i.notes, i.id, i.isOptional, i.sortOrder))
         }
 
         val trip = full.trip
@@ -88,13 +93,29 @@ object ItineraryBuilder {
         val sorted = allDates.sorted()
         val first = trip.startDate ?: sorted.firstOrNull()
         val days = sorted.map { date ->
-            val events = byDate[date].orEmpty().sortedWith(compareBy(nullsLast()) { it.time })
+            val events = orderDay(byDate[date].orEmpty())
             ItineraryDay(
                 index = if (first != null) ChronoUnit.DAYS.between(first, date).toInt() + 1 else 0,
                 date = date, events = events,
             )
         }
         return VisualItinerary(days, unscheduled)
+    }
+
+    /**
+     * Orders one day's events by time — unless the traveler reordered that day's activities by hand: then the
+     * activities keep that order and places are slotted in by their visit time.
+     */
+    internal fun orderDay(events: List<TimelineEvent>): List<TimelineEvent> {
+        val byTime = events.sortedWith(compareBy(nullsLast()) { it.time })
+        val acts = events.filter { it.kind == EventKind.ACTIVITY }
+        if (acts.none { it.order > 0 }) return byTime
+        val ordered = acts.sortedWith(compareBy<TimelineEvent> { if (it.order > 0) it.order else Int.MAX_VALUE }.thenBy(nullsLast()) { it.time }).toMutableList()
+        byTime.filter { it.kind != EventKind.ACTIVITY }.forEach { pl ->
+            val at = if (pl.time == null) ordered.size else ordered.indexOfFirst { it.time != null && it.time > pl.time }.let { if (it < 0) ordered.size else it }
+            ordered.add(at, pl)
+        }
+        return ordered
     }
 
     /**

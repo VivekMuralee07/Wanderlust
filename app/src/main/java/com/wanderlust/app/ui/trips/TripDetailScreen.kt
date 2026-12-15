@@ -5,6 +5,10 @@ import androidx.compose.material.icons.filled.AutoAwesomeMosaic
 import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Directions
+import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material3.FilterChip
 import androidx.compose.material.icons.filled.Flight
 import androidx.compose.material.icons.filled.Hotel
 import androidx.compose.material.icons.filled.UploadFile
@@ -177,6 +181,7 @@ fun TripDetailScreen(nav: NavHostController, tripId: Long, initialTab: String = 
     var tab by rememberSaveable { mutableStateOf(runCatching { TripTab.valueOf(initialTab) }.getOrDefault(TripTab.OVERVIEW)) }
     var planView by rememberSaveable { mutableStateOf(PlanView.ITINERARY) }
     var memoryView by rememberSaveable { mutableStateOf(MemoryView.JOURNAL) }
+    var arranging by rememberSaveable { mutableStateOf(false) }
     var addMenu by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -202,7 +207,12 @@ fun TripDetailScreen(nav: NavHostController, tripId: Long, initialTab: String = 
 
     val pickMemories = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(50)) { uris ->
         app.appScope.launch {
-            uris.forEach { uri -> app.files.import(uri, "memories")?.let { app.repo.addMemory(Memory(tripId = tripId, filePath = it.path)) } }
+            uris.forEach { uri ->
+                // keep when/where it was taken so it lands on the right day (and place)
+                val (taken, lat, lon) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.wanderlust.app.memories.PhotoMatcher.readExif(context, uri) }
+                val place = com.wanderlust.app.memories.PhotoMatcher.nearestPlace(lat, lon, full?.places.orEmpty())
+                app.files.import(uri, "memories")?.let { app.repo.addMemory(Memory(tripId = tripId, filePath = it.path, caption = place?.name ?: "", takenAt = taken, latitude = lat, longitude = lon)) }
+            }
         }
     }
 
@@ -278,7 +288,7 @@ fun TripDetailScreen(nav: NavHostController, tripId: Long, initialTab: String = 
                                     SegmentedPills(listOf(PlanView.ITINERARY to "Itinerary", PlanView.PLACES to "Places", PlanView.MAP to "Map"), planView, { planView = it },
                                         Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp))
                                     when (planView) {
-                                        PlanView.ITINERARY -> plan(f, nav, weather)
+                                        PlanView.ITINERARY -> plan(f, nav, weather, arranging, onArrange = { arranging = it })
                                         PlanView.PLACES -> places(f, nav, onToggle = { pl -> app.appScope.launch { app.repo.savePlace(pl.copy(visited = !pl.visited)) } })
                                         PlanView.MAP -> MapExplorer(f.places, listOf(f.trip), fixedTripId = f.trip.id, centerOn = f.trip.destination.ifBlank { null },
                                             modifier = Modifier.padding(horizontal = 20.dp).fillMaxWidth(), mapHeight = 440)
@@ -291,6 +301,7 @@ fun TripDetailScreen(nav: NavHostController, tripId: Long, initialTab: String = 
                                         Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp))
                                     if (memoryView == MemoryView.JOURNAL) journal(f, nav)
                                     else Memories(f, onAdd = { pickMemories.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                                        onFind = { nav.navigate(Routes.gallery(f.trip.id)) },
                                         onOpenGooglePhotos = {
                                             val intent = context.packageManager.getLaunchIntentForPackage("com.google.android.apps.photos")
                                             if (intent != null) context.startActivity(intent)
@@ -342,7 +353,7 @@ private fun CompactBar(f: TripFull, p: com.wanderlust.app.ui.theme.TripPalette, 
 
 /** The checklist, folded into a "Prep" card on the overview. */
 @Composable
-private fun PrepCard(f: TripFull) {
+private fun PrepCard(f: TripFull, weather: com.wanderlust.app.weather.TripWeather) {
     var open by rememberSaveable { mutableStateOf(false) }
     val done = f.checklist.count { it.isChecked }
     val total = f.checklist.size
@@ -364,7 +375,10 @@ private fun PrepCard(f: TripFull) {
         }
     }
     AnimatedVisibility(open, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-        Column(Modifier.padding(top = 4.dp)) { Checklist(f) }
+        Column(Modifier.padding(top = 4.dp)) {
+            AiPackingButton(f, weather, Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth())
+            Checklist(f)
+        }
     }
 }
 
@@ -415,7 +429,22 @@ private fun overview(f: TripFull, nav: NavHostController, weather: com.wanderlus
             FeatureCard("🗺️", "Visual itinerary", "Your days, beautifully laid out", listOf(Violet, Coral), Modifier.weight(1f)) { nav.navigate(Routes.itinerary(t.id)) }
             FeatureCard("📖", "Journal summary", "Your trip story & stats", listOf(Teal, Color(0xFF0F4C81)), Modifier.weight(1f)) { nav.navigate(Routes.summary(t.id)) }
         }
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            FeatureCard("🧭", "Quick facts", "Local time, money, plugs, emergency", listOf(Gold, Coral), Modifier.weight(1f)) { nav.navigate(Routes.facts(t.id)) }
+            FeatureCard("📊", "Trip stats", "Distance, nights, spending — shareable", listOf(Color(0xFF0F4C81), Violet), Modifier.weight(1f)) { nav.navigate(Routes.tripStats(t.id)) }
+        }
         Spacer(Modifier.height(14.dp))
+    }
+    run {
+        // travel documents that won't cover this trip
+        val app = LocalApp.current
+        val docs by app.repo.documents.collectAsState(initial = emptyList())
+        val issues = remember(docs, t) { com.wanderlust.app.vault.DocumentAlerts.tripIssues(docs, listOf(t)) }
+        if (issues.isNotEmpty()) {
+            com.wanderlust.app.vault.TripCheckCard(issues, Modifier.padding(horizontal = 20.dp).clickable { nav.navigate(Routes.VAULT) }, title = "Travel documents")
+            Spacer(Modifier.height(12.dp))
+        }
     }
     run {
         val days = tripLengthDays(t.startDate, t.endDate)
@@ -426,7 +455,7 @@ private fun overview(f: TripFull, nav: NavHostController, weather: com.wanderlus
             StatTile("${f.expenses.size}", "Expenses", Modifier.weight(1f).clickable { onOpenTab(TripTab.MONEY) }, Violet)
         }
     }
-    run { Spacer(Modifier.height(8.dp)); PrepCard(f) }
+    run { Spacer(Modifier.height(8.dp)); PrepCard(f, weather) }
     val docs = f.attachments.filter { it.ownerType == OwnerType.TRIP }
     if (docs.isNotEmpty()) run { TripDocuments(docs) }
     if (t.description.isNotBlank()) run {
@@ -511,7 +540,9 @@ private fun BookingSectionHeader(icon: androidx.compose.ui.graphics.vector.Image
 }
 
 @Composable
-private fun plan(f: TripFull, nav: NavHostController, weather: com.wanderlust.app.weather.TripWeather) {
+private fun plan(f: TripFull, nav: NavHostController, weather: com.wanderlust.app.weather.TripWeather, arranging: Boolean = false, onArrange: (Boolean) -> Unit = {}) {
+    val app = LocalApp.current
+    val context = LocalContext.current
     Column(Modifier.fillMaxWidth()) {
     val it = ItineraryBuilder.build(f)
     run {
@@ -519,14 +550,21 @@ private fun plan(f: TripFull, nav: NavHostController, weather: com.wanderlust.ap
             OutlinedButton(onClick = { nav.navigate(Routes.itinerary(f.trip.id)) }, modifier = Modifier.weight(1f)) { Icon(Icons.Default.AutoAwesomeMosaic, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Visual view") }
             OutlinedButton(onClick = { nav.navigate(Routes.scan(f.trip.id, "itinerary")) }, modifier = Modifier.weight(1f)) { Icon(Icons.Default.AutoAwesome, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Import (AI)") }
         }
-        if (f.itinerary.isNotEmpty() || f.places.isNotEmpty()) {
+        if (f.itinerary.isNotEmpty() || f.places.isNotEmpty()) Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (f.itinerary.isNotEmpty()) FilterChip(selected = arranging, onClick = { onArrange(!arranging) },
+                label = { Text(if (arranging) "Done arranging" else "Rearrange") },
+                leadingIcon = { Icon(if (arranging) Icons.Default.Check else Icons.Default.SwapVert, null, Modifier.size(18.dp)) },
+                modifier = Modifier.padding(start = 8.dp))
+            Spacer(Modifier.weight(1f))
             var clear by remember { mutableStateOf(false) }
-            TextButton(onClick = { clear = true }, modifier = Modifier.padding(horizontal = 12.dp)) {
+            TextButton(onClick = { clear = true }) {
                 Icon(Icons.Default.DeleteSweep, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
                 Text("Clear itinerary…", color = MaterialTheme.colorScheme.error)
             }
             if (clear) ClearItineraryDialog(f, onDismiss = { clear = false })
         }
+        if (arranging) Text("Drag ⠿ to change the order within a day, or move an activity to another day.", fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
     }
     if (it.days.isEmpty()) run { EmptyState("📅", "Set your trip dates", "Add dates to the trip and each day will appear here.") }
     (it.days).forEach { d -> androidx.compose.runtime.key(d.date.toString()) {
@@ -540,8 +578,16 @@ private fun plan(f: TripFull, nav: NavHostController, weather: com.wanderlust.ap
                     TextButton(onClick = { nav.navigate(Routes.activity(f.trip.id, 0, d.date.toString())) }) { Text("+ Add") }
                 }
                 com.wanderlust.app.weather.SpotChips(weather.spotsOn(d.date), Modifier.padding(bottom = 6.dp))
+                if (arranging) {
+                    ReorderableDay(d, it.days,
+                        onReorder = { ids -> app.appScope.launch { app.repo.reorderDay(f.trip.id, d.date, ids) } },
+                        onMove = { id, to -> app.appScope.launch { f.itinerary.firstOrNull { i -> i.id == id }?.let { i -> app.repo.moveItinerary(i, to) } } })
+                    return@Column
+                }
                 if (d.events.isEmpty()) Text("Free day — add an activity or ask the AI for ideas", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                d.events.forEach { e ->
+                val legs = remember(d.events, f.places) { com.wanderlust.app.domain.Directions.legs(d.events, f.places) }
+                d.events.forEachIndexed { idx, e ->
+                    legs[idx]?.let { leg -> Text(leg.label(), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 50.dp)) }
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable {
                         when (e.kind) {
                             EventKind.ACTIVITY -> nav.navigate(Routes.activity(f.trip.id, e.refId))
@@ -553,6 +599,10 @@ private fun plan(f: TripFull, nav: NavHostController, weather: com.wanderlust.ap
                         Text(e.time?.format(timeFmt) ?: "", color = MaterialTheme.colorScheme.secondary, modifier = Modifier.width(50.dp), fontSize = 13.sp)
                         Text("${e.emoji}  ${e.title}", maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp, modifier = Modifier.weight(1f))
                         if (e.kind == EventKind.PLACE) weather.places[e.refId]?.let { com.wanderlust.app.weather.PlaceWeatherBadge(it) }
+                        IconButton(onClick = { com.wanderlust.app.domain.Directions.navigate(context, e, f.places, f.trip.destination, walk = legs[idx]?.walk == true) },
+                            modifier = Modifier.size(32.dp)) {
+                            Icon(Icons.Default.Directions, "Navigate to ${e.title}", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                        }
                     }
                 }
             }
@@ -673,7 +723,7 @@ private fun journal(f: TripFull, nav: NavHostController) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Memories(f: TripFull, onAdd: () -> Unit, onOpenGooglePhotos: () -> Unit) {
+private fun Memories(f: TripFull, onAdd: () -> Unit, onFind: () -> Unit, onOpenGooglePhotos: () -> Unit) {
     val app = LocalApp.current
     val context = LocalContext.current
     var toDelete by remember { mutableStateOf<Memory?>(null) }
@@ -682,28 +732,47 @@ private fun Memories(f: TripFull, onAdd: () -> Unit, onOpenGooglePhotos: () -> U
             Column(Modifier.padding(14.dp)) {
                 Text("📸  Bring in your memories", fontWeight = FontWeight.SemiBold)
                 Text(
-                    "Tap + to pick photos — if Google Photos is your cloud media app, your cloud library appears right in the picker. " +
-                        "You can also open Google Photos, select photos from the trip and Share → Wanderlust.",
+                    "Find photos taken on your trip dates — they’re filed under each day, and the place when the photo has a location. " +
+                        "Or pick photos yourself (your Google Photos cloud library appears in the picker).",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-                    OutlinedButton(onClick = onAdd) { Text("Pick photos") }
-                    OutlinedButton(onClick = onOpenGooglePhotos) { Text("Open Google Photos") }
+                androidx.compose.material3.Button(onClick = onFind, modifier = Modifier.padding(top = 10.dp).fillMaxWidth()) {
+                    Icon(Icons.Default.AutoAwesome, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Find trip photos")
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                    OutlinedButton(onClick = onAdd, modifier = Modifier.weight(1f)) { Text("Pick photos") }
+                    OutlinedButton(onClick = onOpenGooglePhotos, modifier = Modifier.weight(1f)) { Text("Google Photos", maxLines = 1) }
                 }
             }
         }
         Spacer(Modifier.height(12.dp))
         if (f.memories.isEmpty()) EmptyState("🖼️", "No memories yet", "Photos you add appear here and on your home screen.")
-        f.memories.chunked(3).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 6.dp)) {
-                row.forEach { m ->
-                    AsyncImage(
-                        File(m.filePath), m.caption, contentScale = ContentScale.Crop,
-                        modifier = Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(12.dp))
-                            .combinedClickable(onClick = { app.files.open(context, m.filePath, "image/*") }, onLongClick = { toDelete = m }),
-                    )
+        // grouped by trip day when we know when they were taken
+        val start = f.trip.startDate
+        val groups = f.memories.sortedWith(compareBy(nullsLast()) { it.takenAt }).groupBy { it.takenAt?.toLocalDate() }
+        groups.forEach { (date, list) ->
+            if (groups.size > 1 || date != null) {
+                val title = when {
+                    date == null -> "Other photos"
+                    start != null && !date.isBefore(start) -> "Day ${java.time.temporal.ChronoUnit.DAYS.between(start, date) + 1} · ${date.format(dayFmt)}"
+                    else -> date.format(dayFmt)
                 }
-                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                val placesHere = list.map { it.caption }.filter { it.isNotBlank() }.distinct()
+                Text(title + if (placesHere.isNotEmpty()) "  ·  " + placesHere.take(3).joinToString(", ") else "",
+                    fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.padding(top = 10.dp, bottom = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            list.chunked(3).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 6.dp)) {
+                    row.forEach { m ->
+                        AsyncImage(
+                            File(m.filePath), m.caption, contentScale = ContentScale.Crop,
+                            modifier = Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(12.dp))
+                                .combinedClickable(onClick = { app.files.open(context, m.filePath, "image/*") }, onLongClick = { toDelete = m }),
+                        )
+                    }
+                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
             }
         }
     }

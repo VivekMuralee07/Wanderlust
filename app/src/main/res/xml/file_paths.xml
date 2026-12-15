@@ -2,6 +2,8 @@
 <paths>
     <files-path name="attachments" path="attachments/" />
     <files-path name="memories" path="memories/" />
+    <files-path name="documents" path="documents/" />
+    <cache-path name="cards" path="cards/" />
     <cache-path name="exports" path="exports/" />
     <cache-path name="updates" path="updates/" />
 </paths>

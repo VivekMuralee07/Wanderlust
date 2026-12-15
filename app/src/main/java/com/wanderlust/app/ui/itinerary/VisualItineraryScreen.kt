@@ -41,6 +41,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Directions
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.PictureAsPdf
@@ -151,12 +152,13 @@ fun VisualItineraryScreen(nav: NavHostController, tripId: Long) {
                 EmptyState("🧭", "Your itinerary is empty", "Add trip dates, then import an itinerary or add activities and places — they’ll appear here.")
             }
             itemsIndexed(itinerary.days, key = { _, d -> d.date.toString() }) { i, d ->
-                DaySection(d, i, p, weather.spotsOn(d.date), weather.places)
+                DaySection(d, i, p, weather.spotsOn(d.date), weather.places, f.places, f.trip.destination)
             }
             if (itinerary.unscheduled.isNotEmpty()) item(key = "anytime") {
                 Column(Modifier.padding(top = 28.dp)) {
                     SectionHeader(numeral = "✦", overline = "ANYTIME", title = "Ideas without a date", summary = "${itinerary.unscheduled.size} to fit in", p = p, spots = emptyList())
-                    itinerary.unscheduled.forEachIndexed { i, e -> TimelineRow(e, p, isFirst = i == 0, isLast = i == itinerary.unscheduled.lastIndex, weather = null) }
+                    itinerary.unscheduled.forEachIndexed { i, e -> TimelineRow(e, p, isFirst = i == 0, isLast = i == itinerary.unscheduled.lastIndex, weather = null,
+                        onNavigate = { com.wanderlust.app.domain.Directions.navigate(context, e, f.places, f.trip.destination) }) }
                 }
             }
             item(key = "footer") { Footer(p) }
@@ -259,7 +261,10 @@ private fun DayStrip(days: List<ItineraryDay>, weather: TripWeather, p: TripPale
 // --------------------------------------------------------------------------------------------- day
 
 @Composable
-private fun DaySection(d: ItineraryDay, index: Int, p: TripPalette, spots: List<Spot>, placeWeather: Map<Long, DayWeather>) {
+private fun DaySection(d: ItineraryDay, index: Int, p: TripPalette, spots: List<Spot>, placeWeather: Map<Long, DayWeather>,
+                       places: List<com.wanderlust.app.data.Place>, area: String) {
+    val context = LocalContext.current
+    val legs = remember(d.events, places) { com.wanderlust.app.domain.Directions.legs(d.events, places) }
     val anim = remember { Animatable(0f) }
     LaunchedEffect(Unit) { anim.animateTo(1f, tween(500, delayMillis = (index * 70).coerceAtMost(420))) }
     Column(Modifier.padding(top = 26.dp).graphicsLayer { alpha = anim.value; translationY = (1 - anim.value) * 50f }) {
@@ -274,7 +279,9 @@ private fun DaySection(d: ItineraryDay, index: Int, p: TripPalette, spots: List<
         )
         if (d.events.isEmpty()) FreeDay(p)
         else d.events.forEachIndexed { i, e ->
-            TimelineRow(e, p, isFirst = i == 0, isLast = i == d.events.lastIndex, weather = if (e.kind == EventKind.PLACE) placeWeather[e.refId] else null)
+            legs[i]?.let { LegRow(it, p) }
+            TimelineRow(e, p, isFirst = i == 0 && legs[i] == null, isLast = i == d.events.lastIndex, weather = if (e.kind == EventKind.PLACE) placeWeather[e.refId] else null,
+                onNavigate = { com.wanderlust.app.domain.Directions.navigate(context, e, places, area, walk = legs[i]?.walk == true) })
         }
     }
 }
@@ -333,7 +340,22 @@ private fun FreeDay(p: TripPalette) {
 // ------------------------------------------------------------------------------------------ timeline
 
 @Composable
-private fun TimelineRow(e: TimelineEvent, p: TripPalette, isFirst: Boolean, isLast: Boolean, weather: DayWeather?) {
+private fun LegRow(leg: com.wanderlust.app.domain.Leg, p: TripPalette) {
+    Row(Modifier.padding(horizontal = 20.dp).height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
+        Spacer(Modifier.width(52.dp))
+        Box(Modifier.width(56.dp).fillMaxHeight()) {
+            Canvas(Modifier.fillMaxSize()) {
+                drawLine(Brush.verticalGradient(p.colors.map { it.copy(alpha = 0.55f) }), Offset(size.width / 2, 0f), Offset(size.width / 2, size.height), strokeWidth = 3f,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f)))
+            }
+        }
+        Text(leg.label(), fontSize = 11.sp, color = Color.White.copy(alpha = 0.75f),
+            modifier = Modifier.padding(vertical = 2.dp).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.06f)).padding(horizontal = 10.dp, vertical = 4.dp))
+    }
+}
+
+@Composable
+private fun TimelineRow(e: TimelineEvent, p: TripPalette, isFirst: Boolean, isLast: Boolean, weather: DayWeather?, onNavigate: () -> Unit = {}) {
     Row(Modifier.padding(horizontal = 20.dp).height(IntrinsicSize.Min)) {
         // time
         Column(Modifier.width(52.dp).padding(top = 18.dp), horizontalAlignment = Alignment.End) {
@@ -370,6 +392,9 @@ private fun TimelineRow(e: TimelineEvent, p: TripPalette, isFirst: Boolean, isLa
                             Text(w.emoji, fontSize = 18.sp)
                             Text(w.temps(), fontSize = 11.sp, color = Color.White.copy(alpha = 0.8f))
                         }
+                    }
+                    IconButton(onClick = onNavigate, modifier = Modifier.padding(start = 4.dp).size(32.dp)) {
+                        Icon(Icons.Default.Directions, "Navigate to ${e.title}", tint = p.colors.last(), modifier = Modifier.size(20.dp))
                     }
                 }
                 val duration = if (e.time != null && e.endTime != null && e.endTime.isAfter(e.time)) Duration.between(e.time, e.endTime) else null

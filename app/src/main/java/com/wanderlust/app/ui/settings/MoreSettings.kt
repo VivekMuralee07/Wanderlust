@@ -90,6 +90,16 @@ fun PreferencesCard() {
             ToggleRow("Trip reminders", "Countdown, flight check-in, leave-for-airport and hotel check-in/out notifications", s.remindersEnabled) { on ->
                 app.settings.update { it.copy(remindersEnabled = on) }
             }
+            if (s.remindersEnabled) Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Leave for the airport")
+                    Text("Alert this long before a flight departs", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                listOf(2, 3, 4).forEach { h ->
+                    androidx.compose.material3.FilterChip(selected = s.airportLeadHours == h, onClick = { app.settings.update { it.copy(airportLeadHours = h) } },
+                        label = { Text("$h h") }, modifier = Modifier.padding(start = 6.dp))
+                }
+            }
             if (s.remindersEnabled && !notificationsOn) {
                 TextButton(onClick = {
                     context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
