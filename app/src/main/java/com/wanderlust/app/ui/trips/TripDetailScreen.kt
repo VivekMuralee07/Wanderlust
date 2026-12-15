@@ -1,5 +1,51 @@
 package com.wanderlust.app.ui.trips
 
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.AutoAwesomeMosaic
+import androidx.compose.material.icons.filled.AutoStories
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Flight
+import androidx.compose.material.icons.filled.Hotel
+import androidx.compose.material.icons.filled.UploadFile
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.ConfirmationNumber
+import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.ui.graphics.graphicsLayer
+import com.wanderlust.app.ui.components.SegmentedPills
+import com.wanderlust.app.ui.components.sharedTripCover
 import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -26,7 +72,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
+import com.wanderlust.app.ui.components.SwipeToDelete
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -104,7 +150,6 @@ import com.wanderlust.app.ui.itinerary.ItineraryPdf
 import com.wanderlust.app.ui.theme.Coral
 import com.wanderlust.app.ui.theme.Display
 import com.wanderlust.app.ui.theme.Gold
-import com.wanderlust.app.ui.theme.Night
 import com.wanderlust.app.ui.theme.Teal
 import com.wanderlust.app.ui.theme.Violet
 import com.wanderlust.app.ui.theme.palette
@@ -112,19 +157,48 @@ import com.wanderlust.app.ui.world.MapExplorer
 import kotlinx.coroutines.launch
 import java.io.File
 
-private enum class TripTab(val label: String) {
-    OVERVIEW("Overview"), BOOKINGS("Bookings"), PLAN("Itinerary"), PLACES("Places"),
-    CHECKLIST("Checklist"), EXPENSES("Expenses"), JOURNAL("Journal"), MEMORIES("Memories"), MAP("Map")
+enum class TripTab(val label: String) { OVERVIEW("Overview"), PLAN("Plan"), BOOKINGS("Bookings"), MONEY("Money"), MEMORIES("Memories") }
+private enum class PlanView { ITINERARY, PLACES, MAP }
+private enum class MemoryView { JOURNAL, PHOTOS }
+
+private fun TripTab.icon() = when (this) {
+    TripTab.OVERVIEW -> Icons.Default.Dashboard
+    TripTab.PLAN -> Icons.Default.Map
+    TripTab.BOOKINGS -> Icons.Default.ConfirmationNumber
+    TripTab.MONEY -> Icons.Default.Payments
+    TripTab.MEMORIES -> Icons.Default.PhotoLibrary
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun TripDetailScreen(nav: NavHostController, tripId: Long) {
+fun TripDetailScreen(nav: NavHostController, tripId: Long, initialTab: String = "") {
     val app = LocalApp.current
     val full by remember(tripId) { app.repo.tripFull(tripId) }.collectAsState(initial = null)
-    var tab by rememberSaveable { mutableStateOf(TripTab.OVERVIEW) }
+    var tab by rememberSaveable { mutableStateOf(runCatching { TripTab.valueOf(initialTab) }.getOrDefault(TripTab.OVERVIEW)) }
+    var planView by rememberSaveable { mutableStateOf(PlanView.ITINERARY) }
+    var memoryView by rememberSaveable { mutableStateOf(MemoryView.JOURNAL) }
     var addMenu by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
+    val snackbar = remember { SnackbarHostState() }
+
+    // swipe-to-delete with undo: items are hidden at once and only deleted when the undo window closes
+    val pending = remember { mutableStateListOf<String>() }
+    val pendingActions = remember { mutableMapOf<String, suspend () -> Unit>() }
+    DisposableEffect(Unit) {
+        onDispose { pendingActions.values.toList().forEach { action -> app.appScope.launch { action() } }; pendingActions.clear() }
+    }
+    val requestDelete: com.wanderlust.app.ui.components.DeleteRequest = { key, label, action ->
+        pending += key; pendingActions[key] = action
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            val r = snackbar.showSnackbar("Deleted $label", actionLabel = "Undo", duration = SnackbarDuration.Short)
+            val act = pendingActions.remove(key)
+            if (r == SnackbarResult.ActionPerformed) pending -= key
+            else if (act != null) app.appScope.launch { act(); kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { pending -= key } }
+        }
+    }
 
     val pickMemories = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(50)) { uris ->
         app.appScope.launch {
@@ -132,81 +206,176 @@ fun TripDetailScreen(nav: NavHostController, tripId: Long) {
         }
     }
 
-    val f = full ?: return
+    val raw = full ?: return
+    val f = raw.copy(
+        transports = raw.transports.filter { "t${it.id}" !in pending },
+        lodgings = raw.lodgings.filter { "l${it.id}" !in pending },
+        places = raw.places.filter { "p${it.id}" !in pending },
+        journal = raw.journal.filter { "j${it.id}" !in pending },
+        expenses = raw.expenses.filter { "e${it.id}" !in pending },
+    )
     val p = palette(f.trip.themeIndex)
-    val weather by com.wanderlust.app.weather.rememberTripWeather(f)
+    val weather by com.wanderlust.app.weather.rememberTripWeather(raw)
     // places added without coordinates (e.g. by AI import) get located in the background → own weather + map pins
-    androidx.compose.runtime.LaunchedEffect(f.trip.id, f.places.count { it.latitude == null }) {
-        if (f.places.any { it.latitude == null }) app.appScope.launch { com.wanderlust.app.weather.PlaceLocator.locateMissing(context.applicationContext, app.repo, f) }
+    LaunchedEffect(f.trip.id, raw.places.count { it.latitude == null }) {
+        if (raw.places.any { it.latitude == null }) app.appScope.launch { com.wanderlust.app.weather.PlaceLocator.locateMissing(context.applicationContext, app.repo, raw) }
+    }
+    val collapsed by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
+
+    val fabAction: (() -> Unit)? = when (tab) {
+        TripTab.PLAN -> when (planView) { PlanView.ITINERARY -> ({ nav.navigate(Routes.activity(tripId)) }); PlanView.PLACES -> ({ nav.navigate(Routes.place(tripId)) }); else -> null }
+        TripTab.BOOKINGS -> ({ addMenu = true })
+        TripTab.MONEY -> ({ nav.navigate(Routes.expense(tripId)) })
+        TripTab.MEMORIES -> if (memoryView == MemoryView.JOURNAL) ({ nav.navigate(Routes.journal(tripId)) })
+            else ({ pickMemories.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
+        else -> null
     }
 
+    CompositionLocalProvider(com.wanderlust.app.ui.components.LocalDeleteRequest provides requestDelete) {
     Scaffold(
-        containerColor = Night,
+        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = {
-            if (tab != TripTab.OVERVIEW && tab != TripTab.MAP) Box {
-                FloatingActionButton(onClick = {
-                    when (tab) {
-                        TripTab.BOOKINGS -> addMenu = true
-                        TripTab.PLAN -> nav.navigate(Routes.activity(tripId))
-                        TripTab.PLACES -> nav.navigate(Routes.place(tripId))
-                        TripTab.CHECKLIST -> Unit
-                        TripTab.EXPENSES -> nav.navigate(Routes.expense(tripId))
-                        TripTab.JOURNAL -> nav.navigate(Routes.journal(tripId))
-                        TripTab.MEMORIES -> pickMemories.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        else -> Unit
+            androidx.compose.animation.AnimatedVisibility(fabAction != null, enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
+                Box {
+                    FloatingActionButton(onClick = { fabAction?.invoke() }, containerColor = p.accent, contentColor = Color.White) { Icon(Icons.Default.Add, "Add") }
+                    DropdownMenu(expanded = addMenu, onDismissRequest = { addMenu = false }) {
+                        DropdownMenuItem(text = { Text("✈️  Flight / transport") }, onClick = { addMenu = false; nav.navigate(Routes.transport(tripId)) })
+                        DropdownMenuItem(text = { Text("🏨  Hotel / stay") }, onClick = { addMenu = false; nav.navigate(Routes.lodging(tripId)) })
+                        DropdownMenuItem(text = { Text("✨  Upload tickets & confirmations (AI)") }, onClick = { addMenu = false; nav.navigate(Routes.scan(tripId, "bookings")) })
                     }
-                }, containerColor = p.accent) { Icon(Icons.Default.Add, "Add") }
-                DropdownMenu(expanded = addMenu, onDismissRequest = { addMenu = false }) {
-                    DropdownMenuItem(text = { Text("✈️  Flight / transport") }, onClick = { addMenu = false; nav.navigate(Routes.transport(tripId)) })
-                    DropdownMenuItem(text = { Text("🏨  Hotel / stay") }, onClick = { addMenu = false; nav.navigate(Routes.lodging(tripId)) })
-                    DropdownMenuItem(text = { Text("✨  Import tickets & hotels (AI)") }, onClick = { addMenu = false; nav.navigate(Routes.scan(tripId, "bookings")) })
                 }
             }
         },
     ) { pad ->
-        LazyColumn(Modifier.fillMaxSize().padding(bottom = pad.calculateBottomPadding()), contentPadding = PaddingValues(bottom = 100.dp)) {
-            item { Header(f, onBack = { nav.popBackStack() }, onEdit = { nav.navigate(Routes.tripEdit(tripId)) }) }
-            item {
-                SecondaryScrollableTabRow(selectedTabIndex = tab.ordinal, containerColor = Night, edgePadding = 12.dp) {
-                    TripTab.entries.forEach { t -> Tab(selected = tab == t, onClick = { tab = t }, text = { Text(t.label) }) }
-                }
-                Spacer(Modifier.height(12.dp))
+        LazyColumn(Modifier.fillMaxSize().padding(bottom = pad.calculateBottomPadding()), state = listState, contentPadding = PaddingValues(bottom = 100.dp)) {
+            item(key = "header") {
+                // parallax + fade as the cover scrolls away
+                val offset = if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset.toFloat() else 0f
+                Header(f, Modifier.graphicsLayer { translationY = offset * 0.45f; alpha = (1f - offset / 900f).coerceIn(0f, 1f) },
+                    onBack = { nav.popBackStack() }, onEdit = { nav.navigate(Routes.tripEdit(tripId)) })
             }
-            when (tab) {
-                TripTab.OVERVIEW -> overview(f, nav, weather, onExport = {
-                    scope.launch {
-                        runCatching { ItineraryPdf.export(context, f, weather) }
-                            .onSuccess { file -> app.files.share(context, file, "application/pdf", "${f.trip.name} itinerary") }
-                            .onFailure { Toast.makeText(context, "Export failed: ${it.message}", Toast.LENGTH_LONG).show() }
+            stickyHeader(key = "tabs") {
+                Column(Modifier.background(MaterialTheme.colorScheme.background)) {
+                    androidx.compose.animation.AnimatedVisibility(collapsed, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                        CompactBar(f, p, onBack = { nav.popBackStack() }, onEdit = { nav.navigate(Routes.tripEdit(tripId)) })
                     }
-                }, onArchive = { app.appScope.launch { app.repo.saveTrip(f.trip.copy(isArchived = !f.trip.isArchived)) } })
-                TripTab.BOOKINGS -> bookings(f, nav)
-                TripTab.PLAN -> plan(f, nav, weather)
-                TripTab.PLACES -> places(f, nav, onToggle = { pl -> app.appScope.launch { app.repo.savePlace(pl.copy(visited = !pl.visited)) } })
-                TripTab.CHECKLIST -> item { Checklist(f) }
-                TripTab.EXPENSES -> item { com.wanderlust.app.expenses.ExpensesTab(f, nav) }
-                TripTab.JOURNAL -> journal(f, nav)
-                TripTab.MEMORIES -> item {
-                    Memories(f, onAdd = { pickMemories.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                        onOpenGooglePhotos = {
-                            val intent = context.packageManager.getLaunchIntentForPackage("com.google.android.apps.photos")
-                            if (intent != null) context.startActivity(intent)
-                            else Toast.makeText(context, "Google Photos isn't installed", Toast.LENGTH_SHORT).show()
-                        })
+                    TabBar(tab) { t -> tab = t; if (collapsed) scope.launch { listState.animateScrollToItem(1) } }
                 }
-                TripTab.MAP -> item {
-                    MapExplorer(f.places, listOf(f.trip), fixedTripId = f.trip.id, centerOn = f.trip.destination.ifBlank { null },
-                        modifier = Modifier.padding(horizontal = 20.dp).fillMaxWidth(), mapHeight = 420)
+            }
+            item(key = "content") {
+                AnimatedContent(tab, transitionSpec = {
+                    val dir = if (targetState.ordinal > initialState.ordinal) 1 else -1
+                    (fadeIn(tween(260)) + slideInHorizontally(tween(260)) { dir * it / 8 }) togetherWith fadeOut(tween(120)) using SizeTransform(clip = false)
+                }, label = "tab") { t ->
+                    Box(Modifier.fillMaxWidth().padding(top = 12.dp), contentAlignment = Alignment.TopCenter) {
+                        Column(Modifier.widthIn(max = 760.dp).fillMaxWidth()) {
+                            when (t) {
+                                TripTab.OVERVIEW -> overview(f, nav, weather, onOpenTab = { tab = it }, onExport = {
+                                    scope.launch {
+                                        runCatching { ItineraryPdf.export(context, f, weather) }
+                                            .onSuccess { file -> app.files.share(context, file, "application/pdf", "${f.trip.name} itinerary") }
+                                            .onFailure { Toast.makeText(context, "Export failed: ${it.message}", Toast.LENGTH_LONG).show() }
+                                    }
+                                }, onArchive = { app.appScope.launch { app.repo.saveTrip(f.trip.copy(isArchived = !f.trip.isArchived)) } })
+                                TripTab.PLAN -> {
+                                    SegmentedPills(listOf(PlanView.ITINERARY to "Itinerary", PlanView.PLACES to "Places", PlanView.MAP to "Map"), planView, { planView = it },
+                                        Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp))
+                                    when (planView) {
+                                        PlanView.ITINERARY -> plan(f, nav, weather)
+                                        PlanView.PLACES -> places(f, nav, onToggle = { pl -> app.appScope.launch { app.repo.savePlace(pl.copy(visited = !pl.visited)) } })
+                                        PlanView.MAP -> MapExplorer(f.places, listOf(f.trip), fixedTripId = f.trip.id, centerOn = f.trip.destination.ifBlank { null },
+                                            modifier = Modifier.padding(horizontal = 20.dp).fillMaxWidth(), mapHeight = 440)
+                                    }
+                                }
+                                TripTab.BOOKINGS -> bookings(f, nav)
+                                TripTab.MONEY -> com.wanderlust.app.expenses.ExpensesTab(f, nav)
+                                TripTab.MEMORIES -> {
+                                    SegmentedPills(listOf(MemoryView.JOURNAL to "Journal", MemoryView.PHOTOS to "Photos"), memoryView, { memoryView = it },
+                                        Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp))
+                                    if (memoryView == MemoryView.JOURNAL) journal(f, nav)
+                                    else Memories(f, onAdd = { pickMemories.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                                        onOpenGooglePhotos = {
+                                            val intent = context.packageManager.getLaunchIntentForPackage("com.google.android.apps.photos")
+                                            if (intent != null) context.startActivity(intent)
+                                            else Toast.makeText(context, "Google Photos isn't installed", Toast.LENGTH_SHORT).show()
+                                        })
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    }
+}
+
+/** Five tabs that always fit: icon + short label. */
+@Composable
+private fun TabBar(selected: TripTab, onSelect: (TripTab) -> Unit) {
+    PrimaryTabRow(selectedTabIndex = selected.ordinal, containerColor = MaterialTheme.colorScheme.background) {
+        TripTab.entries.forEach { t ->
+            Tab(selected = selected == t, onClick = { onSelect(t) },
+                selectedContentColor = MaterialTheme.colorScheme.primary,
+                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant) {
+                Column(Modifier.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(t.icon(), null)
+                    Text(t.label, fontSize = 11.sp, maxLines = 1, softWrap = false, fontWeight = if (selected == t) FontWeight.SemiBold else FontWeight.Normal)
                 }
             }
         }
     }
 }
 
+/** Slim title bar shown once the cover has scrolled away. */
 @Composable
-private fun Header(f: TripFull, onBack: () -> Unit, onEdit: () -> Unit) {
+private fun CompactBar(f: TripFull, p: com.wanderlust.app.ui.theme.TripPalette, onBack: () -> Unit, onEdit: () -> Unit) {
+    Box(Modifier.fillMaxWidth().background(Brush.horizontalGradient(p.colors.map { it.copy(alpha = 0.22f) }))) {
+        Row(Modifier.statusBarsPadding().padding(horizontal = 4.dp, vertical = 4.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+            Column(Modifier.weight(1f)) {
+                Text(f.trip.destination.ifBlank { f.trip.name }, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(listOf(dateRange(f.trip.startDate, f.trip.endDate), Countdowns.label(f.trip)).joinToString(" · "),
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            }
+            IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, "Edit") }
+        }
+    }
+}
+
+/** The checklist, folded into a "Prep" card on the overview. */
+@Composable
+private fun PrepCard(f: TripFull) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val done = f.checklist.count { it.isChecked }
+    val total = f.checklist.size
+    val progress by animateFloatAsState(if (total == 0) 0f else done.toFloat() / total, label = "prep")
+    GlassCard(Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth(), onClick = { open = !open }) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Checklist, null, tint = MaterialTheme.colorScheme.tertiary)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Prep & packing", fontWeight = FontWeight.SemiBold)
+                    Text(if (total == 0) "Add things to pack or do" else if (done == total) "All done — you’re ready! 🎉" else "$done of $total done",
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Icon(if (open) Icons.Default.ExpandLess else Icons.Default.ExpandMore, if (open) "Hide" else "Show")
+            }
+            if (total > 0) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp).height(6.dp).clip(RoundedCornerShape(3.dp)),
+                color = MaterialTheme.colorScheme.tertiary, drawStopIndicator = {})
+        }
+    }
+    AnimatedVisibility(open, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+        Column(Modifier.padding(top = 4.dp)) { Checklist(f) }
+    }
+}
+
+@Composable
+private fun Header(f: TripFull, modifier: Modifier, onBack: () -> Unit, onEdit: () -> Unit) {
     val t = f.trip
-    TripCover(t, Modifier.fillMaxWidth().height(300.dp)) {
+    TripCover(t, modifier.sharedTripCover(t.id).fillMaxWidth().height(280.dp)) {
         Row(Modifier.statusBarsPadding().padding(8.dp).fillMaxWidth()) {
             val c = IconButtonDefaults.iconButtonColors(containerColor = Color.Black.copy(alpha = 0.3f), contentColor = Color.White)
             IconButton(onClick = onBack, colors = c) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
@@ -223,49 +392,51 @@ private fun Header(f: TripFull, onBack: () -> Unit, onEdit: () -> Unit) {
     }
 }
 
-private fun LazyListScope.overview(f: TripFull, nav: NavHostController, weather: com.wanderlust.app.weather.TripWeather, onExport: () -> Unit, onArchive: () -> Unit) {
+@Composable
+private fun overview(f: TripFull, nav: NavHostController, weather: com.wanderlust.app.weather.TripWeather, onOpenTab: (TripTab) -> Unit, onExport: () -> Unit, onArchive: () -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
     val t = f.trip
     val status = TravelRepository.tripStatus(t)
     val target = Countdowns.target(t, f.transports)
-    if (status == TripStatus.UPCOMING && target != null) item {
+    if (status == TripStatus.UPCOMING && target != null) run {
         GlassCard(Modifier.padding(horizontal = 20.dp).fillMaxWidth()) {
             Column(Modifier.padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 SmallLabel("Countdown to take-off")
                 Spacer(Modifier.height(10.dp))
-                LiveCountdown(target)
+                LiveCountdown(target, onCover = false)
             }
         }
         Spacer(Modifier.height(14.dp))
     }
     val todaySpots = weather.spotsOn(java.time.LocalDate.now())
-    if (status == TripStatus.ONGOING && todaySpots.isNotEmpty()) item {
+    if (status == TripStatus.ONGOING && todaySpots.isNotEmpty()) run {
         com.wanderlust.app.weather.TodayWeatherCard(todaySpots, Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
         Spacer(Modifier.height(10.dp))
     }
-    if (!weather.isEmpty()) item { com.wanderlust.app.weather.TripWeatherStrip(weather) }
-    item {
+    if (!weather.isEmpty()) run { com.wanderlust.app.weather.TripWeatherStrip(weather) }
+    run {
         Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             FeatureCard("🗺️", "Visual itinerary", "Your days, beautifully laid out", listOf(Violet, Coral), Modifier.weight(1f)) { nav.navigate(Routes.itinerary(t.id)) }
             FeatureCard("📖", "Journal summary", "Your trip story & stats", listOf(Teal, Color(0xFF0F4C81)), Modifier.weight(1f)) { nav.navigate(Routes.summary(t.id)) }
         }
         Spacer(Modifier.height(14.dp))
     }
-    item {
+    run {
         val days = tripLengthDays(t.startDate, t.endDate)
-        val packed = f.checklist.count { it.isChecked }
         Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             StatTile("${if (days > 0) days else "–"}", "Days", Modifier.weight(1f), Gold)
-            StatTile("${f.transports.size + f.lodgings.size}", "Bookings", Modifier.weight(1f), Coral)
-            StatTile("${f.places.size}", "Places", Modifier.weight(1f), Teal)
-            StatTile("$packed/${f.checklist.size}", "Checked", Modifier.weight(1f), Violet)
+            StatTile("${f.transports.size + f.lodgings.size}", "Bookings", Modifier.weight(1f).clickable { onOpenTab(TripTab.BOOKINGS) }, Coral)
+            StatTile("${f.places.size}", "Places", Modifier.weight(1f).clickable { onOpenTab(TripTab.PLAN) }, Teal)
+            StatTile("${f.expenses.size}", "Expenses", Modifier.weight(1f).clickable { onOpenTab(TripTab.MONEY) }, Violet)
         }
     }
+    run { Spacer(Modifier.height(8.dp)); PrepCard(f) }
     val docs = f.attachments.filter { it.ownerType == OwnerType.TRIP }
-    if (docs.isNotEmpty()) item { TripDocuments(docs) }
-    if (t.description.isNotBlank()) item {
+    if (docs.isNotEmpty()) run { TripDocuments(docs) }
+    if (t.description.isNotBlank()) run {
         Text(t.description, modifier = Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    item {
+    run {
         val upcomingEvents = ItineraryBuilder.build(f).days.firstOrNull { d -> !d.date.isBefore(java.time.LocalDate.now()) && d.events.isNotEmpty() }
         if (upcomingEvents != null) {
             Text("Next up · ${upcomingEvents.date.format(dayFmt)}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 20.dp, top = 16.dp, bottom = 8.dp))
@@ -277,14 +448,15 @@ private fun LazyListScope.overview(f: TripFull, nav: NavHostController, weather:
             }
         }
     }
-    item {
+    run {
         var calendar by remember { mutableStateOf(false) }
-        OutlinedButton(onClick = { calendar = true }, modifier = Modifier.padding(start = 20.dp, top = 12.dp)) { Text("📅  Add to calendar") }
+        OutlinedButton(onClick = { calendar = true }, modifier = Modifier.padding(start = 20.dp, top = 12.dp)) { Icon(Icons.Default.CalendarMonth, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Add to calendar") }
         if (calendar) com.wanderlust.app.calendar.CalendarDialog(f) { calendar = false }
         Row(Modifier.padding(20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedButton(onClick = onExport) { Icon(Icons.Default.PictureAsPdf, null); Spacer(Modifier.width(6.dp)); Text("Export PDF") }
             OutlinedButton(onClick = onArchive) { Icon(Icons.Default.Archive, null); Spacer(Modifier.width(6.dp)); Text(if (t.isArchived) "Unarchive" else "Archive") }
         }
+    }
     }
 }
 
@@ -298,21 +470,24 @@ private fun FeatureCard(emoji: String, title: String, body: String, colors: List
     }
 }
 
-private fun LazyListScope.bookings(f: TripFull, nav: NavHostController) {
+@Composable
+private fun bookings(f: TripFull, nav: NavHostController) {
+    Column(Modifier.fillMaxWidth()) {
     // Bookings are their own section: added by uploading tickets/confirmations or by hand — never from the itinerary.
-    item {
+    run {
         GlassCard(Modifier.padding(horizontal = 20.dp).fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Add flights, transport & hotels", fontWeight = FontWeight.SemiBold)
                 Text("Upload e-tickets, boarding passes or hotel confirmations (PDFs or photos, several at once) and AI fills in each booking — or add one by hand.",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    androidx.compose.material3.Button(onClick = { nav.navigate(Routes.scan(f.trip.id, "bookings")) }, modifier = Modifier.weight(1f)) {
-                        Text("✨ Upload (AI)", maxLines = 1)
+                    androidx.compose.material3.Button(onClick = { nav.navigate(Routes.scan(f.trip.id, "bookings")) }, modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)) {
+                        Icon(Icons.Default.UploadFile, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Upload (AI)", maxLines = 1)
                     }
                     var manual by remember { mutableStateOf(false) }
                     Box(Modifier.weight(1f)) {
-                        OutlinedButton(onClick = { manual = true }, modifier = Modifier.fillMaxWidth()) { Text("＋ Add manually") }
+                        OutlinedButton(onClick = { manual = true }, modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)) { Icon(Icons.Default.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Add manually", maxLines = 1) }
                         DropdownMenu(expanded = manual, onDismissRequest = { manual = false }) {
                             DropdownMenuItem(text = { Text("✈️  Flight / transport") }, onClick = { manual = false; nav.navigate(Routes.transport(f.trip.id)) })
                             DropdownMenuItem(text = { Text("🏨  Hotel / stay") }, onClick = { manual = false; nav.navigate(Routes.lodging(f.trip.id)) })
@@ -323,56 +498,63 @@ private fun LazyListScope.bookings(f: TripFull, nav: NavHostController) {
         }
     }
     val p = palette(f.trip.themeIndex)
-    item {
-        BookingSectionHeader("✈️  Flights & transport", f.transports.size,
+    run {
+        BookingSectionHeader(Icons.Default.Flight, "Flights & transport", f.transports.size,
             onUpload = { nav.navigate(Routes.scan(f.trip.id, "bookings")) }, onAdd = { nav.navigate(Routes.transport(f.trip.id)) })
         if (f.transports.isEmpty()) Text("No flights or transport yet.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
     }
-    items(f.transports, key = { "t${it.id}" }) { t ->
-        Box(Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
+    (f.transports).forEach { t -> androidx.compose.runtime.key("t${t.id}") {
+        val app = LocalApp.current
+        SwipeToDelete("t${t.id}", t.flightNumber.ifBlank { t.name.ifBlank { "booking" } }, { app.repo.deleteTransport(t) }, Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
             BoardingPass(t, p, f.attachments.filter { it.ownerType == OwnerType.TRANSPORT && it.ownerId == t.id }) { nav.navigate(Routes.transport(f.trip.id, t.id)) }
         }
-    }
-    item {
-        BookingSectionHeader("🏨  Hotels & stays", f.lodgings.size,
+    }}
+    run {
+        BookingSectionHeader(Icons.Default.Hotel, "Hotels & stays", f.lodgings.size,
             onUpload = { nav.navigate(Routes.scan(f.trip.id, "bookings")) }, onAdd = { nav.navigate(Routes.lodging(f.trip.id)) })
         if (f.lodgings.isEmpty()) Text("No hotels or stays yet.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
     }
-    items(f.lodgings, key = { "l${it.id}" }) { l ->
-        Box(Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
+    (f.lodgings).forEach { l -> androidx.compose.runtime.key("l${l.id}") {
+        val app = LocalApp.current
+        SwipeToDelete("l${l.id}", l.name.ifBlank { "stay" }, { app.repo.deleteLodging(l) }, Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
             StayCard(l, f.attachments.filter { it.ownerType == OwnerType.LODGING && it.ownerId == l.id }) { nav.navigate(Routes.lodging(f.trip.id, l.id)) }
         }
+    }}
     }
 }
 
 @Composable
-private fun BookingSectionHeader(title: String, count: Int, onUpload: () -> Unit, onAdd: () -> Unit) {
+private fun BookingSectionHeader(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, count: Int, onUpload: () -> Unit, onAdd: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = MaterialTheme.colorScheme.primary); Spacer(Modifier.width(10.dp))
         Text(title + if (count > 0) " · $count" else "", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
         TextButton(onClick = onUpload) { Text("Upload") }
         TextButton(onClick = onAdd) { Text("＋ Add") }
     }
 }
 
-private fun LazyListScope.plan(f: TripFull, nav: NavHostController, weather: com.wanderlust.app.weather.TripWeather) {
+@Composable
+private fun plan(f: TripFull, nav: NavHostController, weather: com.wanderlust.app.weather.TripWeather) {
+    Column(Modifier.fillMaxWidth()) {
     val it = ItineraryBuilder.build(f)
-    item {
+    run {
         Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { nav.navigate(Routes.itinerary(f.trip.id)) }, modifier = Modifier.weight(1f)) { Text("🗺️  Visual view") }
-            OutlinedButton(onClick = { nav.navigate(Routes.scan(f.trip.id, "itinerary")) }, modifier = Modifier.weight(1f)) { Text("✨  Import (AI)") }
+            OutlinedButton(onClick = { nav.navigate(Routes.itinerary(f.trip.id)) }, modifier = Modifier.weight(1f)) { Icon(Icons.Default.AutoAwesomeMosaic, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Visual view") }
+            OutlinedButton(onClick = { nav.navigate(Routes.scan(f.trip.id, "itinerary")) }, modifier = Modifier.weight(1f)) { Icon(Icons.Default.AutoAwesome, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Import (AI)") }
         }
         if (f.itinerary.isNotEmpty() || f.places.isNotEmpty()) {
             var clear by remember { mutableStateOf(false) }
             TextButton(onClick = { clear = true }, modifier = Modifier.padding(horizontal = 12.dp)) {
-                Text("🗑  Clear itinerary…", color = MaterialTheme.colorScheme.error)
+                Icon(Icons.Default.DeleteSweep, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+                Text("Clear itinerary…", color = MaterialTheme.colorScheme.error)
             }
             if (clear) ClearItineraryDialog(f, onDismiss = { clear = false })
         }
     }
-    if (it.days.isEmpty()) item { EmptyState("📅", "Set your trip dates", "Add dates to the trip and each day will appear here.") }
-    items(it.days, key = { d -> d.date.toString() }) { d ->
+    if (it.days.isEmpty()) run { EmptyState("📅", "Set your trip dates", "Add dates to the trip and each day will appear here.") }
+    (it.days).forEach { d -> androidx.compose.runtime.key(d.date.toString()) {
         GlassCard(Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -400,20 +582,25 @@ private fun LazyListScope.plan(f: TripFull, nav: NavHostController, weather: com
                 }
             }
         }
-    }
-    if (it.unscheduled.isNotEmpty()) item {
+    }}
+    if (it.unscheduled.isNotEmpty()) run {
         Text("Unscheduled", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(20.dp, 12.dp))
         it.unscheduled.forEach { e -> Text("${e.emoji}  ${e.title}", modifier = Modifier.padding(horizontal = 28.dp, vertical = 3.dp)) }
     }
+    }
 }
 
-private fun LazyListScope.places(f: TripFull, nav: NavHostController, onToggle: (com.wanderlust.app.data.Place) -> Unit) {
-    if (f.places.isEmpty()) item { EmptyState("📍", "No places yet", "Save attractions, restaurants and hidden gems you want to see.") }
-    items(f.places, key = { it.id }) { pl ->
+@Composable
+private fun places(f: TripFull, nav: NavHostController, onToggle: (com.wanderlust.app.data.Place) -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+    if (f.places.isEmpty()) run { EmptyState("📍", "No places yet", "Save attractions, restaurants and hidden gems you want to see.") }
+    (f.places).forEach { pl -> androidx.compose.runtime.key(pl.id) {
         val cat = PlaceCategory.of(pl.category)
-        GlassCard(Modifier.padding(horizontal = 20.dp, vertical = 5.dp).fillMaxWidth(), onClick = { nav.navigate(Routes.place(f.trip.id, pl.id)) }) {
+        val app = LocalApp.current
+        SwipeToDelete("p${pl.id}", pl.name, { app.repo.deletePlace(pl) }, Modifier.padding(horizontal = 20.dp, vertical = 5.dp)) {
+        GlassCard(Modifier.fillMaxWidth(), onClick = { nav.navigate(Routes.place(f.trip.id, pl.id)) }) {
             Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(46.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.08f)), contentAlignment = Alignment.Center) { Text(cat.emoji, fontSize = 22.sp) }
+                Box(Modifier.size(46.dp).clip(CircleShape).background(com.wanderlust.app.ui.theme.glass(0.08f)), contentAlignment = Alignment.Center) { Text(cat.emoji, fontSize = 22.sp) }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(pl.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -427,6 +614,8 @@ private fun LazyListScope.places(f: TripFull, nav: NavHostController, onToggle: 
                 Checkbox(checked = pl.visited, onCheckedChange = { onToggle(pl) })
             }
         }
+        }
+    }}
     }
 }
 
@@ -458,9 +647,13 @@ private fun Checklist(f: TripFull) {
         f.checklist.groupBy { it.listName }.forEach { (name, items) ->
             SmallLabel(name, Modifier.padding(top = 10.dp, bottom = 2.dp))
             items.forEach { c ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = c.isChecked, onCheckedChange = { app.appScope.launch { app.repo.saveChecklist(c.copy(isChecked = it)) } })
-                    Text(c.name, modifier = Modifier.weight(1f), color = if (c.isChecked) MaterialTheme.colorScheme.onSurfaceVariant else Color.White,
+                val checkedAlpha by animateFloatAsState(if (c.isChecked) 0.55f else 1f, tween(300), label = "check")
+                val bounce = remember(c.id) { Animatable(1f) }
+                LaunchedEffect(c.isChecked) { if (c.isChecked) { bounce.snapTo(0.85f); bounce.animateTo(1f, spring(dampingRatio = 0.35f, stiffness = 500f)) } }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.graphicsLayer { alpha = checkedAlpha }) {
+                    Checkbox(checked = c.isChecked, onCheckedChange = { app.appScope.launch { app.repo.saveChecklist(c.copy(isChecked = it)) } },
+                        modifier = Modifier.graphicsLayer { scaleX = bounce.value; scaleY = bounce.value })
+                    Text(c.name, modifier = Modifier.weight(1f), color = if (c.isChecked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                         textDecoration = if (c.isChecked) androidx.compose.ui.text.style.TextDecoration.LineThrough else null)
                     IconButton(onClick = { app.appScope.launch { app.repo.deleteChecklist(c) } }) { Icon(Icons.Default.Delete, "Delete", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
@@ -469,16 +662,20 @@ private fun Checklist(f: TripFull) {
     }
 }
 
-private fun LazyListScope.journal(f: TripFull, nav: NavHostController) {
-    item {
+@Composable
+private fun journal(f: TripFull, nav: NavHostController) {
+    Column(Modifier.fillMaxWidth()) {
+    run {
         OutlinedButton(onClick = { nav.navigate(Routes.summary(f.trip.id)) }, modifier = Modifier.padding(horizontal = 20.dp).fillMaxWidth()) {
-            Text("📖  View journal summary")
+            Icon(Icons.Default.AutoStories, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Your trip story & summary")
         }
         Spacer(Modifier.height(8.dp))
     }
-    if (f.journal.isEmpty()) item { EmptyState("✍️", "Start your travel journal", "Capture how each day felt — later we’ll turn it into a story.") }
-    items(f.journal.sortedByDescending { it.date }, key = { it.id }) { e ->
-        GlassCard(Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth(), onClick = { nav.navigate(Routes.journal(f.trip.id, e.id)) }) {
+    if (f.journal.isEmpty()) run { EmptyState("✍️", "Start your travel journal", "Capture how each day felt — later we’ll turn it into a story.") }
+    (f.journal.sortedByDescending { it.date }).forEach { e -> androidx.compose.runtime.key(e.id) {
+        val app = LocalApp.current
+        SwipeToDelete("j${e.id}", e.title, { app.repo.deleteJournal(e) }, Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
+        GlassCard(Modifier.fillMaxWidth(), onClick = { nav.navigate(Routes.journal(f.trip.id, e.id)) }) {
             Column {
                 e.photoPath?.let { AsyncImage(File(it), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().height(160.dp)) }
                 Column(Modifier.padding(16.dp)) {
@@ -494,6 +691,8 @@ private fun LazyListScope.journal(f: TripFull, nav: NavHostController) {
                 }
             }
         }
+        }
+    }}
     }
 }
 

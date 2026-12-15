@@ -15,6 +15,12 @@ data class AppSettings(
     val homeCurrency: String = defaultCurrency(),
     val remindersEnabled: Boolean = true,
     val appLockEnabled: Boolean = false,
+    /** "SYSTEM" | "DARK" | "LIGHT" */
+    val themeMode: String = "DARK",
+    /** Material You colors from the wallpaper (Android 12+). */
+    val dynamicColor: Boolean = false,
+    /** First-launch setup done. */
+    val onboarded: Boolean = false,
 ) {
     val aiEnabled get() = anthropicApiKey.isNotBlank()
 
@@ -49,6 +55,10 @@ class SettingsStore(context: Context) {
             homeCurrency = prefs.getString("home_currency", null) ?: AppSettings.defaultCurrency(),
             remindersEnabled = prefs.getBoolean("reminders", true),
             appLockEnabled = prefs.getBoolean("app_lock", false),
+            themeMode = prefs.getString("theme_mode", "DARK") ?: "DARK",
+            dynamicColor = prefs.getBoolean("dynamic_color", false),
+            // people who already used the app don't need the first-launch setup
+            onboarded = prefs.getBoolean("onboarded", prefs.contains("name") || stored.isNotEmpty()),
         )
         // migrate a key saved in plain text by v1.0/1.1
         if (stored.isNotEmpty() && !stored.startsWith("v1:")) runCatching { prefs.edit().putString("api_key", KeyCipher.encrypt(key)).apply() }
@@ -65,6 +75,9 @@ class SettingsStore(context: Context) {
             .putString("home_currency", s.homeCurrency)
             .putBoolean("reminders", s.remindersEnabled)
             .putBoolean("app_lock", s.appLockEnabled)
+            .putString("theme_mode", s.themeMode)
+            .putBoolean("dynamic_color", s.dynamicColor)
+            .putBoolean("onboarded", s.onboarded)
             .apply()
         _state.value = s
     }

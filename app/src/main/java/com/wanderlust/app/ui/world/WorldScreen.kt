@@ -1,5 +1,7 @@
 package com.wanderlust.app.ui.world
 
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.widthIn
 import android.graphics.drawable.ShapeDrawable
 import android.graphics.drawable.shapes.OvalShape
 import androidx.compose.foundation.background
@@ -62,7 +64,6 @@ import com.wanderlust.app.ui.components.StatTile
 import com.wanderlust.app.ui.theme.Coral
 import com.wanderlust.app.ui.theme.Display
 import com.wanderlust.app.ui.theme.Gold
-import com.wanderlust.app.ui.theme.Night
 import com.wanderlust.app.ui.theme.Sky
 import com.wanderlust.app.ui.theme.Teal
 import com.wanderlust.app.ui.theme.Violet
@@ -99,7 +100,7 @@ fun WorldScreen(@Suppress("UNUSED_PARAMETER") nav: NavHostController) {
         app.appScope.launch { picked.forEach { c -> app.repo.saveCountry(VisitedCountry(countryCode = c.code, name = c.name, year = year)) } }
         addCountries = false
     }
-    LazyColumn(Modifier.fillMaxSize().background(Night), contentPadding = PaddingValues(bottom = 32.dp)) {
+    LazyColumn(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).wrapContentWidth().widthIn(max = 760.dp), contentPadding = PaddingValues(bottom = 32.dp)) {
         item {
             Column(Modifier.statusBarsPadding().padding(20.dp)) {
                 Text("Your world", style = MaterialTheme.typography.displaySmall)

@@ -1,5 +1,11 @@
 package com.wanderlust.app.ui
 
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.runtime.CompositionLocalProvider
+import com.wanderlust.app.ui.components.LocalNavScope
+import com.wanderlust.app.ui.components.LocalSharedScope
+import com.wanderlust.app.ui.theme.ImmersiveDark
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -44,7 +50,6 @@ import com.wanderlust.app.ui.importing.ShareImportScreen
 import com.wanderlust.app.ui.itinerary.VisualItineraryScreen
 import com.wanderlust.app.ui.journal.JournalSummaryScreen
 import com.wanderlust.app.ui.settings.SettingsScreen
-import com.wanderlust.app.ui.theme.Night
 import com.wanderlust.app.ui.trips.TripDetailScreen
 import com.wanderlust.app.ui.trips.TripsScreen
 import com.wanderlust.app.ui.world.WorldScreen
@@ -57,7 +62,7 @@ object Routes {
     const val SETTINGS = "settings"
     const val SCAN = "scan"
     const val SHARE = "share"
-    fun trip(id: Long) = "trip/$id"
+    fun trip(id: Long, tab: String = "") = "trip/$id?tab=$tab"
     fun tripEdit(id: Long) = "tripEdit/$id"
     fun transport(tripId: Long, id: Long = 0) = "transport/$tripId/$id"
     fun lodging(tripId: Long, id: Long = 0) = "lodging/$tripId/$id"
@@ -80,6 +85,7 @@ private val tabs = listOf(
     Tab(Routes.WORLD, "World", Icons.Default.Public),
 )
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun WanderlustNavHost(shared: SharedPayload?, onSharedConsumed: () -> Unit, openTrip: Long? = null, onTripOpened: () -> Unit = {}) {
     val nav = rememberNavController()
@@ -95,10 +101,10 @@ fun WanderlustNavHost(shared: SharedPayload?, onSharedConsumed: () -> Unit, open
     }
 
     Scaffold(
-        containerColor = Night,
+        containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
             if (showBar) {
-                NavigationBar(containerColor = Color(0xFF0F1533)) {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
                     tabs.forEach { t ->
                         NavigationBarItem(
                             selected = current == t.route,
@@ -116,9 +122,12 @@ fun WanderlustNavHost(shared: SharedPayload?, onSharedConsumed: () -> Unit, open
         },
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(bottom = if (showBar) pad.calculateBottomPadding() else 0.dp)) {
+            // shared-element transitions: a trip card's cover morphs into the trip screen header
+            SharedTransitionLayout {
+            CompositionLocalProvider(LocalSharedScope provides this) {
             NavHost(nav, startDestination = Routes.HOME) {
-                composable(Routes.HOME) { HomeScreen(nav) }
-                composable(Routes.TRIPS) { TripsScreen(nav) }
+                composable(Routes.HOME) { CompositionLocalProvider(LocalNavScope provides this) { ImmersiveDark { HomeScreen(nav) } } }
+                composable(Routes.TRIPS) { CompositionLocalProvider(LocalNavScope provides this) { TripsScreen(nav) } }
                 composable(Routes.ASSISTANT) { AssistantScreen() }
                 composable(Routes.WORLD) { WorldScreen(nav) }
                 composable(Routes.SETTINGS) { SettingsScreen(nav) }
@@ -131,8 +140,13 @@ fun WanderlustNavHost(shared: SharedPayload?, onSharedConsumed: () -> Unit, open
                 ) { SmartImportScreen(nav, it.arguments!!.getLong("tripId"), it.arguments!!.getString("mode") ?: "bookings") }
                 composable(Routes.SHARE) { ShareImportScreen(nav, shared, onSharedConsumed) }
 
-                composable("trip/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
-                    TripDetailScreen(nav, it.arguments!!.getLong("id"))
+                composable("trip/{id}?tab={tab}", arguments = listOf(
+                    navArgument("id") { type = NavType.LongType },
+                    navArgument("tab") { type = NavType.StringType; defaultValue = "" },
+                )) {
+                    CompositionLocalProvider(LocalNavScope provides this) {
+                        TripDetailScreen(nav, it.arguments!!.getLong("id"), it.arguments!!.getString("tab") ?: "")
+                    }
                 }
                 composable("tripEdit/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                     TripEditor(nav, it.arguments!!.getLong("id"))
@@ -153,14 +167,16 @@ fun WanderlustNavHost(shared: SharedPayload?, onSharedConsumed: () -> Unit, open
                     ActivityEditor(nav, it.arguments!!.getLong("tripId"), it.arguments!!.getLong("id"), it.arguments!!.getString("date") ?: "")
                 }
                 composable("itinerary/{tripId}", arguments = listOf(navArgument("tripId") { type = NavType.LongType })) {
-                    VisualItineraryScreen(nav, it.arguments!!.getLong("tripId"))
+                    ImmersiveDark { VisualItineraryScreen(nav, it.arguments!!.getLong("tripId")) }
                 }
                 composable("expenseImport/{tripId}", arguments = listOf(navArgument("tripId") { type = NavType.LongType })) {
                     com.wanderlust.app.expenses.ExpenseImportScreen(nav, it.arguments!!.getLong("tripId"))
                 }
                 composable("summary/{tripId}", arguments = listOf(navArgument("tripId") { type = NavType.LongType })) {
-                    JournalSummaryScreen(nav, it.arguments!!.getLong("tripId"))
+                    ImmersiveDark { JournalSummaryScreen(nav, it.arguments!!.getLong("tripId")) }
                 }
+            }
+            }
             }
         }
     }

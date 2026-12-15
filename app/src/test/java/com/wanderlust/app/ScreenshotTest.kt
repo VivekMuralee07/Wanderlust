@@ -108,10 +108,11 @@ class ScreenshotTest {
         }
     }
 
-    private fun render(name: String, content: @androidx.compose.runtime.Composable () -> Unit) {
+    private fun render(name: String, mode: com.wanderlust.app.ui.theme.ThemeMode = com.wanderlust.app.ui.theme.ThemeMode.DARK,
+                       content: @androidx.compose.runtime.Composable () -> Unit) {
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            WanderlustTheme {
+            WanderlustTheme(mode) {
                 CompositionLocalProvider(LocalApp provides app) { content() }
             }
         }
@@ -132,6 +133,8 @@ class ScreenshotTest {
 
     @Test fun tripMap() {
         render("06_tmp") { TripDetailScreen(rememberNavController(), kyoto) }
+        compose.onAllNodesWithText("Plan")[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        settle()
         compose.onAllNodesWithText("Map")[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         settle()
         compose.onRoot().captureRoboImage("build/screenshots/06_trip_map.png")
@@ -139,10 +142,35 @@ class ScreenshotTest {
 
     @Test fun tripExpenses() {
         render("07_tmp") { TripDetailScreen(rememberNavController(), kyoto) }
-        compose.onAllNodesWithText("Expenses")[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        compose.onAllNodesWithText("Money")[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         settle()
         compose.onRoot().captureRoboImage("build/screenshots/07_trip_expenses.png")
     }
+
+    @Test fun lightOverview() = render("12_light_overview", com.wanderlust.app.ui.theme.ThemeMode.LIGHT) { TripDetailScreen(rememberNavController(), kyoto) }
+
+    @Test fun lightBookings() {
+        render("13_tmp", com.wanderlust.app.ui.theme.ThemeMode.LIGHT) { TripDetailScreen(rememberNavController(), kyoto, "BOOKINGS") }
+        compose.onRoot().captureRoboImage("build/screenshots/13_light_bookings.png")
+    }
+
+    @Test fun onboarding() = render("14_onboarding") { com.wanderlust.app.ui.onboarding.OnboardingScreen() }
+
+    @Test fun todayMode() {
+        // a trip that is happening right now, with plans for today
+        runBlocking {
+            val today = LocalDate.now()
+            val id = app.repo.saveTrip(Trip(name = "Taiwan Trip", destination = "Taipei, Taiwan", startDate = today.minusDays(2), endDate = today.plusDays(4), themeIndex = 2))
+            val soon = LocalTime.now().plusMinutes(45).withSecond(0).withNano(0)
+            app.repo.saveItinerary(ItineraryItem(tripId = id, date = today, time = LocalTime.of(8, 0), title = "Breakfast at Fu Hang Soy Milk", emoji = "🥟"))
+            app.repo.saveItinerary(ItineraryItem(tripId = id, date = today, time = soon, title = "Taipei 101 observatory", emoji = "🏙️"))
+            app.repo.saveItinerary(ItineraryItem(tripId = id, date = today, time = LocalTime.of(23, 30), title = "Raohe night market", emoji = "🍢"))
+            app.repo.saveLodging(Lodging(tripId = id, name = "Grand Hyatt Taipei", checkIn = today.minusDays(2).atTime(15, 0), checkOut = today.plusDays(1).atTime(11, 0)))
+        }
+        render("15_today_mode") { HomeScreen(rememberNavController()) }
+    }
+
+    @Test @Config(qualifiers = "w900dp-h700dp-xhdpi") fun tabletTrips() = render("16_tablet_trips") { com.wanderlust.app.ui.trips.TripsScreen(rememberNavController()) }
 
     @Test fun settings() = render("08_settings") { com.wanderlust.app.ui.settings.SettingsScreen(rememberNavController()) }
 
@@ -188,7 +216,7 @@ class ScreenshotTest {
         fakeWeather()
         try {
             render("10_tmp") { TripDetailScreen(rememberNavController(), kyoto) }
-            compose.onAllNodesWithText("Itinerary")[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+            compose.onAllNodesWithText("Plan")[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
             settle()
             compose.onRoot().captureRoboImage("build/screenshots/10_itinerary_tab_weather.png")
         } finally { com.wanderlust.app.weather.Weather.testOverride = null }

@@ -1,5 +1,7 @@
 package com.wanderlust.app.ui.components
 
+import com.wanderlust.app.ui.theme.LocalIsDark
+import com.wanderlust.app.ui.theme.glass
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -95,15 +97,15 @@ fun GlassCard(modifier: Modifier = Modifier, corner: Dp = 24.dp, onClick: (() ->
     Box(
         modifier
             .clip(RoundedCornerShape(corner))
-            .background(Color.White.copy(alpha = 0.07f))
-            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(corner))
+            .background(if (LocalIsDark.current) glass(0.07f) else MaterialTheme.colorScheme.surface)
+            .border(1.dp, if (LocalIsDark.current) glass(0.12f) else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(corner))
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     ) { content() }
 }
 
 /** Ticking countdown with big serif digits in glass tiles. */
 @Composable
-fun LiveCountdown(target: LocalDateTime, modifier: Modifier = Modifier, compact: Boolean = false) {
+fun LiveCountdown(target: LocalDateTime, modifier: Modifier = Modifier, compact: Boolean = false, onCover: Boolean = true) {
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     LaunchedEffect(target) {
         while (true) { now = LocalDateTime.now(); delay(1000) }
@@ -114,17 +116,17 @@ fun LiveCountdown(target: LocalDateTime, modifier: Modifier = Modifier, compact:
             Column(
                 Modifier
                     .clip(RoundedCornerShape(if (compact) 12.dp else 18.dp))
-                    .background(Color.Black.copy(alpha = 0.28f))
-                    .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(if (compact) 12.dp else 18.dp))
+                    .background(if (onCover) Color.Black.copy(alpha = 0.28f) else MaterialTheme.colorScheme.surfaceVariant)
+                    .border(1.dp, if (onCover) Color.White.copy(alpha = 0.18f) else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(if (compact) 12.dp else 18.dp))
                     .padding(horizontal = if (compact) 10.dp else 14.dp, vertical = if (compact) 6.dp else 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
                     if (l == "DAYS") v.toString() else v.toString().padStart(2, '0'),
                     fontFamily = Display, fontWeight = FontWeight.Bold,
-                    fontSize = if (compact) 20.sp else 32.sp, color = Color.White,
+                    fontSize = if (compact) 20.sp else 32.sp, color = if (onCover) Color.White else MaterialTheme.colorScheme.onSurface,
                 )
-                Text(l, fontSize = if (compact) 9.sp else 10.sp, letterSpacing = 2.sp, color = Color.White.copy(alpha = 0.75f))
+                Text(l, fontSize = if (compact) 9.sp else 10.sp, letterSpacing = 2.sp, color = if (onCover) Color.White.copy(alpha = 0.75f) else MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -144,7 +146,7 @@ fun SectionTitle(title: String, modifier: Modifier = Modifier, action: String? =
 @Composable
 fun EmptyState(emoji: String, title: String, body: String, modifier: Modifier = Modifier, action: @Composable (() -> Unit)? = null) {
     Column(modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(88.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.06f)), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(88.dp).clip(CircleShape).background(glass(0.06f)), contentAlignment = Alignment.Center) {
             Text(emoji, fontSize = 40.sp)
         }
         Spacer(Modifier.height(16.dp))
@@ -166,9 +168,9 @@ fun Pill(text: String, modifier: Modifier = Modifier, color: Color = Color.White
 @Composable
 fun StatTile(value: String, label: String, modifier: Modifier = Modifier, accent: Color = MaterialTheme.colorScheme.secondary) {
     GlassCard(modifier, corner = 20.dp) {
-        Column(Modifier.padding(14.dp)) {
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 12.dp)) {
             Text(value, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 26.sp, color = accent)
-            Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
     }
 }

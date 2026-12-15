@@ -19,7 +19,11 @@ import androidx.fragment.app.FragmentActivity
 import com.wanderlust.app.reminders.ReminderScheduler
 import com.wanderlust.app.ui.LockScreen
 import com.wanderlust.app.ui.WanderlustNavHost
+import com.wanderlust.app.ui.theme.ImmersiveDark
+import com.wanderlust.app.ui.theme.ThemeMode
 import com.wanderlust.app.ui.theme.WanderlustTheme
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import kotlinx.coroutines.launch
 
 /** Files shared into the app from another app (e.g. photos from Google Photos, a ticket PDF from email). */
@@ -46,13 +50,19 @@ class MainActivity : FragmentActivity() {
         container.appScope.launch { container.updater.checkInBackground() }
         askForNotificationsOnce()
         setContent {
-            WanderlustTheme {
+            val settings by container.settings.state.collectAsState()
+            val mode = runCatching { ThemeMode.valueOf(settings.themeMode) }.getOrDefault(ThemeMode.DARK)
+            WanderlustTheme(mode, settings.dynamicColor) {
                 CompositionLocalProvider(LocalApp provides container) {
-                    WanderlustNavHost(
-                        shared = shared.value, onSharedConsumed = { shared.value = null },
-                        openTrip = openTrip.value, onTripOpened = { openTrip.value = null },
-                    )
-                    if (locked.value) LockScreen(onUnlock = ::authenticate)
+                    if (!settings.onboarded) {
+                        com.wanderlust.app.ui.onboarding.OnboardingScreen()
+                    } else {
+                        WanderlustNavHost(
+                            shared = shared.value, onSharedConsumed = { shared.value = null },
+                            openTrip = openTrip.value, onTripOpened = { openTrip.value = null },
+                        )
+                    }
+                    if (locked.value) ImmersiveDark { LockScreen(onUnlock = ::authenticate) }
                 }
             }
         }
