@@ -239,11 +239,7 @@ fun TripDetailScreen(nav: NavHostController, tripId: Long, initialTab: String = 
             androidx.compose.animation.AnimatedVisibility(fabAction != null, enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
                 Box {
                     FloatingActionButton(onClick = { fabAction?.invoke() }, containerColor = p.accent, contentColor = Color.White) { Icon(Icons.Default.Add, "Add") }
-                    DropdownMenu(expanded = addMenu, onDismissRequest = { addMenu = false }) {
-                        DropdownMenuItem(text = { Text("✈️  Flight / transport") }, onClick = { addMenu = false; nav.navigate(Routes.transport(tripId)) })
-                        DropdownMenuItem(text = { Text("🏨  Hotel / stay") }, onClick = { addMenu = false; nav.navigate(Routes.lodging(tripId)) })
-                        DropdownMenuItem(text = { Text("✨  Upload tickets & confirmations (AI)") }, onClick = { addMenu = false; nav.navigate(Routes.scan(tripId, "bookings")) })
-                    }
+                    BookingMenu(addMenu, { addMenu = false }, tripId, nav)
                 }
             }
         },
@@ -474,34 +470,11 @@ private fun FeatureCard(emoji: String, title: String, body: String, colors: List
 private fun bookings(f: TripFull, nav: NavHostController) {
     Column(Modifier.fillMaxWidth()) {
     // Bookings are their own section: added by uploading tickets/confirmations or by hand — never from the itinerary.
-    run {
-        GlassCard(Modifier.padding(horizontal = 20.dp).fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Add flights, transport & hotels", fontWeight = FontWeight.SemiBold)
-                Text("Upload e-tickets, boarding passes or hotel confirmations (PDFs or photos, several at once) and AI fills in each booking — or add one by hand.",
-                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    androidx.compose.material3.Button(onClick = { nav.navigate(Routes.scan(f.trip.id, "bookings")) }, modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)) {
-                        Icon(Icons.Default.UploadFile, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Upload (AI)", maxLines = 1)
-                    }
-                    var manual by remember { mutableStateOf(false) }
-                    Box(Modifier.weight(1f)) {
-                        OutlinedButton(onClick = { manual = true }, modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)) { Icon(Icons.Default.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Add manually", maxLines = 1) }
-                        DropdownMenu(expanded = manual, onDismissRequest = { manual = false }) {
-                            DropdownMenuItem(text = { Text("✈️  Flight / transport") }, onClick = { manual = false; nav.navigate(Routes.transport(f.trip.id)) })
-                            DropdownMenuItem(text = { Text("🏨  Hotel / stay") }, onClick = { manual = false; nav.navigate(Routes.lodging(f.trip.id)) })
-                        }
-                    }
-                }
-            }
-        }
-    }
+    AddBookingButton(f.trip.id, nav, palette(f.trip.themeIndex))
     val p = palette(f.trip.themeIndex)
     run {
-        BookingSectionHeader(Icons.Default.Flight, "Flights & transport", f.transports.size,
-            onUpload = { nav.navigate(Routes.scan(f.trip.id, "bookings")) }, onAdd = { nav.navigate(Routes.transport(f.trip.id)) })
-        if (f.transports.isEmpty()) Text("No flights or transport yet.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        BookingSectionHeader(Icons.Default.Flight, "Flights & transport", f.transports.size)
+        if (f.transports.isEmpty()) Text("No flights or transport yet — tap “Add a booking”.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
     }
     (f.transports).forEach { t -> androidx.compose.runtime.key("t${t.id}") {
@@ -511,9 +484,8 @@ private fun bookings(f: TripFull, nav: NavHostController) {
         }
     }}
     run {
-        BookingSectionHeader(Icons.Default.Hotel, "Hotels & stays", f.lodgings.size,
-            onUpload = { nav.navigate(Routes.scan(f.trip.id, "bookings")) }, onAdd = { nav.navigate(Routes.lodging(f.trip.id)) })
-        if (f.lodgings.isEmpty()) Text("No hotels or stays yet.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        BookingSectionHeader(Icons.Default.Hotel, "Hotels & stays", f.lodgings.size)
+        if (f.lodgings.isEmpty()) Text("No hotels or stays yet — tap “Add a booking”.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
     }
     (f.lodgings).forEach { l -> androidx.compose.runtime.key("l${l.id}") {
@@ -526,12 +498,15 @@ private fun bookings(f: TripFull, nav: NavHostController) {
 }
 
 @Composable
-private fun BookingSectionHeader(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, count: Int, onUpload: () -> Unit, onAdd: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, tint = MaterialTheme.colorScheme.primary); Spacer(Modifier.width(10.dp))
-        Text(title + if (count > 0) " · $count" else "", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-        TextButton(onClick = onUpload) { Text("Upload") }
-        TextButton(onClick = onAdd) { Text("＋ Add") }
+private fun BookingSectionHeader(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, count: Int) {
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(32.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.width(10.dp))
+        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        if (count > 0) Text("$count", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)).padding(horizontal = 10.dp, vertical = 3.dp))
     }
 }
 
@@ -763,3 +738,69 @@ private fun TripDocuments(docs: List<com.wanderlust.app.data.Attachment>) {
     }
 }
 
+
+
+/** Bookings: one "Add a booking" button that opens a menu (upload with AI / flight / hotel). */
+@Composable
+private fun AddBookingButton(tripId: Long, nav: NavHostController, p: com.wanderlust.app.ui.theme.TripPalette) {
+    var open by remember { mutableStateOf(false) }
+    val arrow by animateFloatAsState(if (open) 180f else 0f, label = "arrow")
+    Box(Modifier.padding(horizontal = 20.dp).fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(p.brush).clickable { open = true }.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(40.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.22f)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.Add, null, tint = Color.White)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Add a booking", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color.White)
+                Text("Upload tickets with AI, or enter one by hand", fontSize = 12.sp, color = Color.White.copy(alpha = 0.88f))
+            }
+            Icon(Icons.Default.ExpandMore, null, tint = Color.White, modifier = Modifier.graphicsLayer { rotationZ = arrow })
+        }
+        BookingMenu(open, { open = false }, tripId, nav)
+    }
+}
+
+@Composable
+private fun BookingMenu(expanded: Boolean, onDismiss: () -> Unit, tripId: Long, nav: NavHostController) {
+    DropdownMenu(
+        expanded = expanded, onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(22.dp), containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shadowElevation = 12.dp, modifier = Modifier.widthIn(min = 300.dp),
+    ) {
+        Text("ADD A BOOKING", letterSpacing = 2.sp, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 18.dp, top = 8.dp, bottom = 4.dp))
+        BookingOption(Icons.Default.AutoAwesome, listOf(Violet, Coral), "Upload with AI", "E-tickets, boarding passes, hotel confirmations — PDFs or photos, several at once") {
+            onDismiss(); nav.navigate(Routes.scan(tripId, "bookings"))
+        }
+        androidx.compose.material3.HorizontalDivider(Modifier.padding(horizontal = 18.dp, vertical = 2.dp), color = MaterialTheme.colorScheme.outlineVariant)
+        BookingOption(Icons.Default.Flight, listOf(Teal, Color(0xFF0F4C81)), "Flight or transport", "Enter a flight, train, bus or ferry by hand") {
+            onDismiss(); nav.navigate(Routes.transport(tripId))
+        }
+        BookingOption(Icons.Default.Hotel, listOf(Gold, Coral), "Hotel or stay", "Enter a hotel, apartment or other stay by hand") {
+            onDismiss(); nav.navigate(Routes.lodging(tripId))
+        }
+    }
+}
+
+@Composable
+private fun BookingOption(icon: androidx.compose.ui.graphics.vector.ImageVector, colors: List<Color>, title: String, subtitle: String, onClick: () -> Unit) {
+    DropdownMenuItem(
+        onClick = onClick,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+        leadingIcon = {
+            Box(Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(colors)), contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = Color.White)
+            }
+        },
+        text = {
+            Column(Modifier.padding(start = 4.dp, top = 4.dp, bottom = 4.dp).widthIn(max = 230.dp)) {
+                Text(title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+    )
+}

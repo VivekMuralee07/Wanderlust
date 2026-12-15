@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -154,6 +155,14 @@ class ScreenshotTest {
         compose.onRoot().captureRoboImage("build/screenshots/13_light_bookings.png")
     }
 
+    @OptIn(com.github.takahirom.roborazzi.ExperimentalRoborazziApi::class)
+    @Test fun bookingMenu() {
+        render("17_tmp") { TripDetailScreen(rememberNavController(), kyoto, "BOOKINGS") }
+        compose.onAllNodesWithText("Add a booking")[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        settle()
+        com.github.takahirom.roborazzi.captureScreenRoboImage("build/screenshots/17_booking_menu.png")
+    }
+
     @Test fun onboarding() = render("14_onboarding") { com.wanderlust.app.ui.onboarding.OnboardingScreen() }
 
     @Test fun todayMode() {
@@ -209,6 +218,19 @@ class ScreenshotTest {
                 val nav = rememberNavController()
                 NavHost(nav, "it") { composable("it") { VisualItineraryScreen(nav, kyoto) } }
             }
+        } finally { com.wanderlust.app.weather.Weather.testOverride = null }
+    }
+
+    @Test fun visualItineraryTimeline() {
+        fakeWeather()
+        try {
+            render("18_tmp") {
+                val nav = rememberNavController()
+                NavHost(nav, "it") { composable("it") { VisualItineraryScreen(nav, kyoto) } }
+            }
+            compose.onAllNodes(androidx.compose.ui.test.hasScrollToIndexAction())[0].performScrollToIndex(4)
+            settle()
+            compose.onRoot().captureRoboImage("build/screenshots/18_visual_itinerary_timeline.png")
         } finally { com.wanderlust.app.weather.Weather.testOverride = null }
     }
 
