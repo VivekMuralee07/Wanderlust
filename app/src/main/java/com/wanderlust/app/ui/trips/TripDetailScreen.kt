@@ -629,10 +629,10 @@ private fun places(f: TripFull, nav: NavHostController, onToggle: (com.wanderlus
             val photo = com.wanderlust.app.places.rememberPlacePhoto(pl, f.trip.destination)
             photo?.let { img ->
                 Box(Modifier.fillMaxWidth().height(150.dp)) {
-                    androidx.compose.foundation.Image(img, pl.name, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    androidx.compose.foundation.Image(img.image, pl.name, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
                     Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(
                         0.55f to androidx.compose.ui.graphics.Color.Transparent, 1f to androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f))))
-                    Text("Photo: Wikipedia", fontSize = 9.sp, color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.75f),
+                    Text("Photo: ${img.credit}", fontSize = 9.sp, color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.75f),
                         modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp))
                 }
             }

@@ -171,7 +171,7 @@ fun MapExplorer(places: List<Place>, trips: List<Trip>, fixedTripId: Long?, cent
               Column {
                 val area = trip?.destination.orEmpty()
                 com.wanderlust.app.places.rememberPlacePhoto(p, area)?.let { photo ->
-                    androidx.compose.foundation.Image(photo, p.name, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    androidx.compose.foundation.Image(photo.image, p.name, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                         modifier = Modifier.fillMaxWidth().height(160.dp))
                 }
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

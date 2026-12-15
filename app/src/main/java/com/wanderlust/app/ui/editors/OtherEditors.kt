@@ -90,8 +90,8 @@ fun PlaceEditor(nav: NavHostController, tripId: Long, id: Long) {
             val saved = remember(p.id, p.name, p.city, p.latitude) { p }
             com.wanderlust.app.places.rememberPlacePhoto(saved, "")?.let { photo ->
                 Box(Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(24.dp))) {
-                    androidx.compose.foundation.Image(photo, p.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                    Text("Photo: Wikipedia", fontSize = 10.sp, color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.8f),
+                    androidx.compose.foundation.Image(photo.image, p.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    Text("Photo: ${photo.credit}", fontSize = 10.sp, color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.8f),
                         modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp))
                 }
             }
