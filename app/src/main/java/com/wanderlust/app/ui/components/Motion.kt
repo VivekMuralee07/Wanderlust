@@ -71,6 +71,9 @@ fun SwipeToDelete(key: String, label: String, onDelete: suspend () -> Unit, modi
     SwipeToDismissBox(
         state = state, modifier = modifier, enableDismissFromStartToEnd = false,
         backgroundContent = {
+            // Draw nothing until the row is actually being swiped: the glass cards are translucent, so a
+            // resting trash icon would show through them and sit on top of the amounts.
+            if (state.dismissDirection != SwipeToDismissBoxValue.EndToStart) return@SwipeToDismissBox
             val active = state.targetValue == SwipeToDismissBoxValue.EndToStart
             val scale by animateFloatAsState(if (active) 1.2f else 0.9f, label = "trash")
             Box(Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.error.copy(alpha = if (active) 0.9f else 0.35f)),

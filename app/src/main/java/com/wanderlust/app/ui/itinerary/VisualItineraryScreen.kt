@@ -152,7 +152,7 @@ fun VisualItineraryScreen(nav: NavHostController, tripId: Long) {
                 EmptyState("🧭", "Your itinerary is empty", "Add trip dates, then import an itinerary or add activities and places — they’ll appear here.")
             }
             itemsIndexed(itinerary.days, key = { _, d -> d.date.toString() }) { i, d ->
-                DaySection(d, i, p, weather.spotsOn(d.date), weather.places, f.places, f.trip.destination)
+                DaySection(d, i, p, weather.spotsOn(d.date), weather.places, f.places, f.trip.destination, f.lodgings)
             }
             if (itinerary.unscheduled.isNotEmpty()) item(key = "anytime") {
                 Column(Modifier.padding(top = 28.dp)) {
@@ -262,7 +262,7 @@ private fun DayStrip(days: List<ItineraryDay>, weather: TripWeather, p: TripPale
 
 @Composable
 private fun DaySection(d: ItineraryDay, index: Int, p: TripPalette, spots: List<Spot>, placeWeather: Map<Long, DayWeather>,
-                       places: List<com.wanderlust.app.data.Place>, area: String) {
+                       places: List<com.wanderlust.app.data.Place>, area: String, lodgings: List<com.wanderlust.app.data.Lodging> = emptyList()) {
     val context = LocalContext.current
     val legs = remember(d.events, places) { com.wanderlust.app.domain.Directions.legs(d.events, places) }
     val anim = remember { Animatable(0f) }
@@ -281,7 +281,8 @@ private fun DaySection(d: ItineraryDay, index: Int, p: TripPalette, spots: List<
         else d.events.forEachIndexed { i, e ->
             legs[i]?.let { LegRow(it, p) }
             TimelineRow(e, p, isFirst = i == 0 && legs[i] == null, isLast = i == d.events.lastIndex, weather = if (e.kind == EventKind.PLACE) placeWeather[e.refId] else null,
-                onNavigate = { com.wanderlust.app.domain.Directions.navigate(context, e, places, area, walk = legs[i]?.walk == true) })
+                onNavigate = { com.wanderlust.app.domain.Directions.navigate(context, e, places, area, walk = legs[i]?.walk == true,
+                    origin = com.wanderlust.app.domain.Directions.origin(d, i, places, lodgings, area)) })
         }
     }
 }

@@ -5,6 +5,8 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -84,6 +86,16 @@ fun PlaceEditor(nav: NavHostController, tripId: Long, id: Long) {
         onSave = { app.appScope.launch { app.repo.savePlace(p); withContext(Dispatchers.Main) { nav.popBackStack() } } },
         onDelete = if (id != 0L) ({ app.appScope.launch { app.repo.deletePlace(p); withContext(Dispatchers.Main) { nav.popBackStack() } } }) else null,
     ) {
+        if (id != 0L) {
+            val saved = remember(p.id, p.name, p.city, p.latitude) { p }
+            com.wanderlust.app.places.rememberPlacePhoto(saved, "")?.let { photo ->
+                Box(Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(24.dp))) {
+                    androidx.compose.foundation.Image(photo, p.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    Text("Photo: Wikipedia", fontSize = 10.sp, color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.8f),
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp))
+                }
+            }
+        }
         GlassCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SmallLabel("Find on the map (OpenStreetMap)")

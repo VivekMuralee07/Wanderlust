@@ -291,7 +291,7 @@ fun TripDetailScreen(nav: NavHostController, tripId: Long, initialTab: String = 
                                         PlanView.ITINERARY -> plan(f, nav, weather, arranging, onArrange = { arranging = it })
                                         PlanView.PLACES -> places(f, nav, onToggle = { pl -> app.appScope.launch { app.repo.savePlace(pl.copy(visited = !pl.visited)) } })
                                         PlanView.MAP -> MapExplorer(f.places, listOf(f.trip), fixedTripId = f.trip.id, centerOn = f.trip.destination.ifBlank { null },
-                                            modifier = Modifier.padding(horizontal = 20.dp).fillMaxWidth(), mapHeight = 440)
+                                            modifier = Modifier.padding(horizontal = 20.dp).fillMaxWidth(), mapHeight = 440, lodgings = f.lodgings)
                                     }
                                 }
                                 TripTab.BOOKINGS -> bookings(f, nav)
@@ -599,7 +599,8 @@ private fun plan(f: TripFull, nav: NavHostController, weather: com.wanderlust.ap
                         Text(e.time?.format(timeFmt) ?: "", color = MaterialTheme.colorScheme.secondary, modifier = Modifier.width(50.dp), fontSize = 13.sp)
                         Text("${e.emoji}  ${e.title}", maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp, modifier = Modifier.weight(1f))
                         if (e.kind == EventKind.PLACE) weather.places[e.refId]?.let { com.wanderlust.app.weather.PlaceWeatherBadge(it) }
-                        IconButton(onClick = { com.wanderlust.app.domain.Directions.navigate(context, e, f.places, f.trip.destination, walk = legs[idx]?.walk == true) },
+                        IconButton(onClick = { com.wanderlust.app.domain.Directions.navigate(context, e, f.places, f.trip.destination, walk = legs[idx]?.walk == true,
+                            origin = com.wanderlust.app.domain.Directions.origin(d, idx, f.places, f.lodgings, f.trip.destination)) },
                             modifier = Modifier.size(32.dp)) {
                             Icon(Icons.Default.Directions, "Navigate to ${e.title}", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                         }
@@ -624,6 +625,17 @@ private fun places(f: TripFull, nav: NavHostController, onToggle: (com.wanderlus
         val app = LocalApp.current
         SwipeToDelete("p${pl.id}", pl.name, { app.repo.deletePlace(pl) }, Modifier.padding(horizontal = 20.dp, vertical = 5.dp)) {
         GlassCard(Modifier.fillMaxWidth(), onClick = { nav.navigate(Routes.place(f.trip.id, pl.id)) }) {
+          Column {
+            val photo = com.wanderlust.app.places.rememberPlacePhoto(pl, f.trip.destination)
+            photo?.let { img ->
+                Box(Modifier.fillMaxWidth().height(150.dp)) {
+                    androidx.compose.foundation.Image(img, pl.name, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(
+                        0.55f to androidx.compose.ui.graphics.Color.Transparent, 1f to androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f))))
+                    Text("Photo: Wikipedia", fontSize = 9.sp, color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.75f),
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp))
+                }
+            }
             Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(46.dp).clip(CircleShape).background(com.wanderlust.app.ui.theme.glass(0.08f)), contentAlignment = Alignment.Center) { Text(cat.emoji, fontSize = 22.sp) }
                 Spacer(Modifier.width(12.dp))
@@ -638,6 +650,7 @@ private fun places(f: TripFull, nav: NavHostController, onToggle: (com.wanderlus
                 }
                 Checkbox(checked = pl.visited, onCheckedChange = { onToggle(pl) })
             }
+          }
         }
         }
     }}

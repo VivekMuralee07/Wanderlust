@@ -140,6 +140,14 @@ object Weather {
         }.filterValues { it.isNotEmpty() }
     }
 
+    /**
+     * A geocoded hotel / station is only trusted when it's plausibly on this trip: names like "Brick Hotel"
+     * also exist on other continents, and their weather would be wildly wrong.
+     */
+    private fun near(l: DayLocation, destination: DayLocation?): Boolean =
+        destination == null || PlaceLocator.distanceKm(l, destination) <= 1500 ||
+            (l.countryCode.isNotBlank() && l.countryCode == destination.countryCode)
+
     /** Works out where the traveler is each day from the itinerary. */
     internal suspend fun locateDays(full: TripFull, dates: List<LocalDate>, geo: GeoCache): Map<LocalDate, DayLocation> {
         val out = linkedMapOf<LocalDate, DayLocation>()
@@ -156,11 +164,17 @@ object Weather {
             val fromHotel = if (fromPlaces == null) full.lodgings.firstOrNull { l ->
                 val ci = l.checkIn?.toLocalDate(); val co = l.checkOut?.toLocalDate()
                 ci != null && !d.isBefore(ci) && (co == null || d.isBefore(co))
-            }?.let { l -> geo.locate(l.address.ifBlank { l.name }, fallback = "${l.name}, ${full.trip.destination}") } else null
+            }?.let { l ->
+                val dest = full.trip.destination
+                geo.locate(l.address.ifBlank { listOf(l.name, dest).filter { it.isNotBlank() }.joinToString(", ") }, fallback = l.name)
+                    ?.takeIf { near(it, destination) }
+                    ?: geo.locate("${l.name}, $dest")?.takeIf { near(it, destination) }
+            } else null
             // 3. where today's flight/train arrives
             val fromTransport = if (fromPlaces == null && fromHotel == null) full.transports
                 .filter { (it.arrival ?: it.departure)?.toLocalDate() == d }.maxByOrNull { it.arrival ?: it.departure!! }
-                ?.let { tr -> geo.locate(tr.toLocation.ifBlank { "${tr.toCode} airport" }, fallback = tr.toCode.takeIf { it.isNotBlank() }?.let { "$it airport" }) } else null
+                ?.let { tr -> geo.locate(tr.toLocation.ifBlank { "${tr.toCode} airport" }, fallback = tr.toCode.takeIf { it.isNotBlank() }?.let { "$it airport" }) }
+                ?.takeIf { near(it, destination) } else null
             val loc = fromPlaces ?: fromHotel ?: fromTransport ?: previous ?: destination
             if (loc != null) { out[d] = loc; previous = loc }
         }
@@ -218,8 +232,30 @@ object Weather {
 
 /** Remembers place-name → coordinates lookups so hotels/airports are geocoded once (Nominatim asks for ≤1 request/s). */
 internal class GeoCache(context: Context) {
-    private val prefs = context.getSharedPreferences("wanderlust_geocache", Context.MODE_PRIVATE)
+    private val app = context.applicationContext
+    private val prefs = context.getSharedPreferences("wanderlust_geocache", Context.MODE_PRIVATE).also { p ->
+        // v2: whole countries resolve to their main city instead of the geographic centre — drop older answers
+        if (p.getInt(VERSION_KEY, 1) < VERSION) p.edit().clear().putInt(VERSION_KEY, VERSION).apply()
+    }
     private var lastNetwork = 0L
+
+    companion object {
+        const val VERSION_KEY = "_v"
+        const val VERSION = 2
+
+        @Volatile private var capitals: Map<String, DayLocation>? = null
+
+        /** The main city of a country (e.g. TW → Taipei), from assets/capitals.txt. */
+        fun mainCity(context: Context, countryCode: String): DayLocation? {
+            val map = capitals ?: runCatching {
+                context.assets.open("capitals.txt").bufferedReader().readLines()
+                    .filter { it.isNotBlank() && !it.startsWith("#") }
+                    .mapNotNull { line -> line.split(';').takeIf { it.size >= 4 }?.let { it[0] to DayLocation(it[1].toDouble(), it[2].toDouble(), it[3], it[0]) } }
+                    .toMap()
+            }.getOrDefault(emptyMap()).also { capitals = it }
+            return map[countryCode.uppercase()]
+        }
+    }
 
     suspend fun locate(query: String, fallback: String? = null): DayLocation? =
         lookup(query) ?: fallback?.takeIf { it.isNotBlank() && it != query }?.let { lookup(it) }
@@ -237,6 +273,10 @@ internal class GeoCache(context: Context) {
         lastNetwork = System.currentTimeMillis()
         val r = runCatching { Geocoder.search(query).firstOrNull() }.getOrElse { return null } // network error: don't cache
         if (r == null) { prefs.edit().putString(q, "-").apply(); return null }
+        if (r.kind == "country") mainCity(app, r.countryCode)?.let { c ->
+            prefs.edit().putString(q, "${c.lat}|${c.lon}|${c.label}|${c.countryCode}").apply()
+            return c
+        }
         val label = r.city.ifBlank { r.name.ifBlank { query } }
         prefs.edit().putString(q, "${r.lat}|${r.lon}|${label.replace("|", " ")}|${r.countryCode}").apply()
         return DayLocation(r.lat, r.lon, label, r.countryCode)
