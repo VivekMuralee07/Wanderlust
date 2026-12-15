@@ -22,7 +22,13 @@ object PlanSaver {
      * @param copyAll attach copies and leave the original files alone (used from an editor that still owns them)
      * @return the trip id
      */
-    suspend fun save(app: AppContainer, tripId: Long, plan: PlanDraft, files: List<SourceFile>, keepUnusedFilesOnTrip: Boolean = true, copyAll: Boolean = false): Long {
+    suspend fun save(
+        app: AppContainer, tripId: Long, plan: PlanDraft, files: List<SourceFile>,
+        keepUnusedFilesOnTrip: Boolean = true, copyAll: Boolean = false,
+        /** When re-importing into an existing trip: what to delete first. */
+        replace: com.wanderlust.app.data.TravelRepository.ClearChoice? = null,
+    ): Long {
+        if (tripId != 0L && replace != null) app.repo.clearPlan(tripId, replace)
         val repo = app.repo
         val tid = if (tripId != 0L) tripId else repo.saveTrip(
             Trip(

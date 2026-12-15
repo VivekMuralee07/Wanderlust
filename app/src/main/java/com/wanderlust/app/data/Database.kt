@@ -119,6 +119,10 @@ interface TravelDao {
     @Insert suspend fun insertChat(m: ChatMessageEntity): Long
     @Query("DELETE FROM chat_messages") suspend fun clearChat()
 
+    // Clearing a trip's plan
+    @Query("DELETE FROM itinerary_items WHERE tripId = :tripId") suspend fun clearItineraryItems(tripId: Long): Int
+    @Query("DELETE FROM places WHERE tripId = :tripId") suspend fun clearPlaces(tripId: Long): Int
+
     // Visited countries (v3)
     @Query("SELECT * FROM visited_countries ORDER BY name") fun visitedCountries(): Flow<List<VisitedCountry>>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertCountry(c: VisitedCountry): Long
