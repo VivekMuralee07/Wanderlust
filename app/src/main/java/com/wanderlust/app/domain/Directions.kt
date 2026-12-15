@@ -3,6 +3,7 @@ package com.wanderlust.app.domain
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import com.wanderlust.app.data.Lodging
 import com.wanderlust.app.data.Place
 import java.net.URLEncoder
 import kotlin.math.roundToInt
@@ -58,17 +59,73 @@ object Directions {
         }.toMap()
     }
 
-    /** A maps link to the event; [area] (e.g. the trip destination) helps place names without coordinates. */
-    fun mapsUrl(e: TimelineEvent, places: List<Place>, area: String, walk: Boolean = false): String {
-        val dest = locate(e, places)?.let { "${it.first},${it.second}" }
-            ?: listOf(e.title, e.subtitle.substringAfter(" · ", ""), area).filter { it.isNotBlank() }.joinToString(", ")
-        return "https://www.google.com/maps/dir/?api=1&destination=" + URLEncoder.encode(dest, "UTF-8") +
+    /** Where an event is, for a maps link: coordinates when known, else its name plus the trip area. */
+    fun where(e: TimelineEvent, places: List<Place>, area: String): String =
+        locate(e, places)?.let { "${it.first},${it.second}" }
+            ?: listOf(e.title, e.subtitle.substringAfter(" · ", ""), area).filter { it.isNotBlank() }.distinct().joinToString(", ")
+
+    /** Where you'll be before the first stop of [date]: the place you're staying that night, if one is booked. */
+    fun stayFor(date: java.time.LocalDate, lodgings: List<Lodging>, area: String): String? =
+        lodgings.firstOrNull { l ->
+            val inD = l.checkIn?.toLocalDate() ?: return@firstOrNull false
+            val outD = l.checkOut?.toLocalDate() ?: inD.plusDays(1)
+            !date.isBefore(inD) && !date.isAfter(outD)
+        }?.let { l -> listOf(l.name, l.address.ifBlank { area }).filter { it.isNotBlank() }.joinToString(", ") }
+
+    /**
+     * Where you come from when heading to stop [i] of [day]: the previous stop that day, or for the first stop
+     * your hotel for the night. Null = start from wherever the phone is.
+     */
+    fun origin(day: ItineraryDay, i: Int, places: List<Place>, lodgings: List<Lodging>, area: String): String? {
+        val prev = day.events.take(i).lastOrNull { it.kind == EventKind.PLACE || it.kind == EventKind.ACTIVITY ||
+            it.kind == EventKind.CHECK_IN || it.kind == EventKind.STAY }
+        return prev?.let { where(it, places, area) } ?: stayFor(day.date, lodgings, area)
+    }
+
+    /** Planned places in visit order (dated, on the map) — the route the trip map draws. */
+    fun route(places: List<Place>): List<Place> =
+        places.filter { it.visitAt != null && it.latitude != null && it.longitude != null }.sortedBy { it.visitAt }
+
+    /**
+     * Where you'd be coming from on the way to [place]: the stop before it on the same day, else that night's
+     * hotel, else null (= from your current location). Returns (label, maps query).
+     */
+    fun cameFrom(place: Place, places: List<Place>, lodgings: List<Lodging>, area: String): Pair<String, String>? {
+        val at = place.visitAt ?: return null
+        places.filter { it.id != place.id && it.visitAt != null && it.visitAt.toLocalDate() == at.toLocalDate() && it.visitAt < at }
+            .maxByOrNull { it.visitAt!! }?.let { prev ->
+                val q = if (prev.latitude != null && prev.longitude != null) "${prev.latitude},${prev.longitude}"
+                    else listOf(prev.name, prev.city.ifBlank { area }).filter { it.isNotBlank() }.joinToString(", ")
+                return prev.name to q
+            }
+        return stayFor(at.toLocalDate(), lodgings, area)?.let { it.substringBefore(", ") to it }
+    }
+
+    /** Google Maps directions to a saved place, from [origin] (a maps query) or the current location. */
+    fun placeUrl(place: Place, origin: String?, area: String): String {
+        val enc = { v: String -> URLEncoder.encode(v, "UTF-8") }
+        val dest = if (place.latitude != null && place.longitude != null) "${place.latitude},${place.longitude}"
+            else listOf(place.name, place.city.ifBlank { area }).filter { it.isNotBlank() }.joinToString(", ")
+        return "https://www.google.com/maps/dir/?api=1" + (origin?.let { "&origin=" + enc(it) } ?: "") +
+            "&destination=" + enc(dest) + "&travelmode=transit"
+    }
+
+    fun open(context: Context, url: String) {
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+
+    /** A Google Maps directions link to the event, from [origin] when given (else from the current location). */
+    fun mapsUrl(e: TimelineEvent, places: List<Place>, area: String, walk: Boolean = false, origin: String? = null): String {
+        val enc = { v: String -> URLEncoder.encode(v, "UTF-8") }
+        return "https://www.google.com/maps/dir/?api=1" +
+            (origin?.takeIf { it.isNotBlank() }?.let { "&origin=" + enc(it) } ?: "") +
+            "&destination=" + enc(where(e, places, area)) +
             "&travelmode=" + if (walk) "walking" else "transit"
     }
 
-    fun navigate(context: Context, e: TimelineEvent, places: List<Place>, area: String, walk: Boolean = false) {
+    fun navigate(context: Context, e: TimelineEvent, places: List<Place>, area: String, walk: Boolean = false, origin: String? = null) {
         runCatching {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(mapsUrl(e, places, area, walk))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(mapsUrl(e, places, area, walk, origin))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     }
 }

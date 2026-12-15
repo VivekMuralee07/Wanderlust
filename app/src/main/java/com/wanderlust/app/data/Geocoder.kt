@@ -20,6 +20,8 @@ object Geocoder {
         val city: String,
         val country: String,
         val countryCode: String,
+        /** What the match is: "country", "state", "city", "tourism", … (Nominatim's addresstype). */
+        val kind: String = "",
     )
 
     suspend fun search(query: String): List<Result> = withContext(Dispatchers.IO) {
@@ -47,6 +49,7 @@ object Geocoder {
                     city = addr?.let { it.optString("city").ifBlank { it.optString("town").ifBlank { it.optString("village") } } } ?: "",
                     country = addr?.optString("country") ?: "",
                     countryCode = addr?.optString("country_code")?.uppercase() ?: "",
+                    kind = o.optString("addresstype"),
                 )
             }
         } finally {

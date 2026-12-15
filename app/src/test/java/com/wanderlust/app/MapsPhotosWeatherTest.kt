@@ -1,0 +1,101 @@
+package com.wanderlust.app
+
+import androidx.test.core.app.ApplicationProvider
+import com.wanderlust.app.data.Lodging
+import com.wanderlust.app.data.Place
+import com.wanderlust.app.data.Trip
+import com.wanderlust.app.data.TripFull
+import com.wanderlust.app.domain.Directions
+import com.wanderlust.app.domain.EventKind
+import com.wanderlust.app.domain.ItineraryDay
+import com.wanderlust.app.domain.TimelineEvent
+import com.wanderlust.app.places.PlacePhotos
+import com.wanderlust.app.weather.GeoCache
+import com.wanderlust.app.weather.Weather
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.net.URLDecoder
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class MapsPhotosWeatherTest {
+    private val ctx get() = ApplicationProvider.getApplicationContext<WanderlustApp>()
+    private val day = LocalDate.of(2026, 12, 24)
+    private val hotel = Lodging(id = 1, tripId = 1, name = "Brick Hotel", address = "Taipei",
+        checkIn = LocalDateTime.of(2026, 12, 23, 15, 0), checkOut = LocalDateTime.of(2026, 12, 26, 11, 0))
+    private val longshan = Place(id = 10, tripId = 1, name = "Longshan Temple", latitude = 25.0372, longitude = 121.4999,
+        city = "Taipei", visitAt = LocalDateTime.of(day, LocalTime.of(10, 0)))
+    private val taipei101 = Place(id = 11, tripId = 1, name = "Taipei 101", latitude = 25.0340, longitude = 121.5645,
+        city = "Taipei", visitAt = LocalDateTime.of(day, LocalTime.of(15, 0)))
+
+    private fun ev(p: Place) = TimelineEvent(EventKind.PLACE, p.visitAt!!.toLocalTime(), null, "📍", p.name, refId = p.id, lat = p.latitude, lon = p.longitude)
+    private fun query(url: String, key: String) = URLDecoder.decode(url.substringAfter("$key=", "").substringBefore('&'), "UTF-8")
+
+    @Test fun directionsStartFromPreviousStop() {
+        val d = ItineraryDay(3, day, listOf(ev(longshan), ev(taipei101)))
+        // the second stop starts from the first one…
+        val o2 = Directions.origin(d, 1, listOf(longshan, taipei101), listOf(hotel), "Taiwan")
+        assertEquals("25.0372,121.4999", o2)
+        val url = Directions.mapsUrl(d.events[1], listOf(longshan, taipei101), "Taiwan", origin = o2)
+        assertEquals("25.0372,121.4999", query(url, "origin"))
+        assertEquals("25.034,121.5645", query(url, "destination"))
+        // …the first stop of the day from that night's hotel
+        assertEquals("Brick Hotel, Taipei", Directions.origin(d, 0, listOf(longshan, taipei101), listOf(hotel), "Taiwan"))
+        // no hotel booked: from wherever the phone is (no origin in the link)
+        assertNull(Directions.origin(d, 0, emptyList(), emptyList(), "Taiwan"))
+        assertTrue("origin=" !in Directions.mapsUrl(d.events[0], emptyList(), "Taiwan"))
+
+        // the trip map: route in visit order, and "From <previous stop>"
+        assertEquals(listOf(10L, 11L), Directions.route(listOf(taipei101, longshan)).map { it.id })
+        assertEquals("Longshan Temple", Directions.cameFrom(taipei101, listOf(longshan, taipei101), listOf(hotel), "Taiwan")!!.first)
+        assertEquals("Brick Hotel", Directions.cameFrom(longshan, listOf(longshan, taipei101), listOf(hotel), "Taiwan")!!.first)
+        assertEquals("25.0372,121.4999", query(Directions.placeUrl(taipei101, "25.0372,121.4999", "Taiwan"), "origin"))
+    }
+
+    @Test fun placePhotosMatchByNameAndDistance() {
+        val c = { t: String, lat: Double?, lon: Double?, img: String? -> PlacePhotos.Candidate(t, img?.let { "https://upload.wikimedia.org/$it" }, img, lat, lon) }
+        // nearby articles: the matching landmark wins over its neighbours
+        val near = listOf(
+            c("Wanhua District", 25.03, 121.49, "Wanhua.jpg"),
+            c("Bangka Lungshan Temple", 25.0372, 121.4999, "Lungshan.jpg"),
+            c("Taipei 101", 25.0340, 121.5645, "Taipei_101.jpg"),
+        )
+        assertEquals("Taipei 101", PlacePhotos.pick(taipei101, near)!!.title)
+        // a same-named article on another continent is ignored; logos/maps/SVGs too
+        assertNull(PlacePhotos.pick(taipei101, listOf(c("Taipei 101", 40.7, -74.0, "x.jpg"))))
+        assertNull(PlacePhotos.pick(taipei101, listOf(c("Taipei 101", 25.034, 121.5645, "Taipei_101_logo.svg"))))
+        assertNull(PlacePhotos.pick(taipei101, listOf(c("Taipei 101", 25.034, 121.5645, null))))
+        // names compare without accents, punctuation or "(disambiguation)"
+        val gion = Place(tripId = 1, name = "Gion")
+        assertEquals("Gion (Kyoto)", PlacePhotos.pick(gion, listOf(c("Gion (Kyoto)", null, null, "Gion.jpg")))!!.title)
+        assertTrue(PlacePhotos.similarity("Café de Flore", "Cafe de Flore") == 1.0)
+        assertTrue(PlacePhotos.similarity("Shilin Night Market", "Shilin District") < 0.5)
+    }
+
+    @Test fun weatherIgnoresFarAwayHotelMatchesAndUsesMainCity() = runBlocking {
+        assertEquals("Taipei", GeoCache.mainCity(ctx, "TW")!!.label)
+        assertEquals("Tokyo", GeoCache.mainCity(ctx, "jp")!!.label)
+
+        val prefs = ctx.getSharedPreferences("wanderlust_geocache", android.content.Context.MODE_PRIVATE)
+        // an old (v1) cache with the centre-of-Taiwan answer is thrown away…
+        prefs.edit().clear().putString("taiwan", "23.6|120.9|Taiwan|TW").apply()
+        GeoCache(ctx)
+        assertNull(prefs.getString("taiwan", null))
+        // …and "Brick Hotel" matching a hotel in London must not move Taiwan's weather to London
+        prefs.edit().putString("taiwan", "25.033|121.5654|Taipei|TW")
+            .putString("brick hotel, taiwan", "51.52|-0.07|London|GB").putString("brick hotel", "51.52|-0.07|London|GB").apply()
+        val trip = Trip(id = 1, name = "Taiwan", destination = "Taiwan", startDate = day, endDate = day.plusDays(1))
+        val londonHotel = hotel.copy(address = "")
+        val locs = Weather.locateDays(TripFull(trip, lodgings = listOf(londonHotel)), listOf(day), GeoCache(ctx))
+        assertEquals("Taipei", locs.getValue(day).label)
+    }
+}

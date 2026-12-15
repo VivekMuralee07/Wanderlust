@@ -275,7 +275,7 @@ class ScreenshotTest {
             .putLong("at_INR", System.currentTimeMillis()).apply()
         ctx.getSharedPreferences("wanderlust_geocache", android.content.Context.MODE_PRIVATE).edit()
             .putString("delhi", "28.5562|77.1000|Delhi|IN").putString("tokyo haneda", "35.5494|139.7798|Tokyo|JP")
-            .putString("tokyo", "35.6812|139.7671|Tokyo|JP").putString("kyoto", "34.9858|135.7588|Kyoto|JP").apply()
+            .putString("tokyo", "35.6812|139.7671|Tokyo|JP").putString("kyoto", "34.9858|135.7588|Kyoto|JP").putInt("_v", 2).apply()
     }
 
     @Test fun planDirections() {
@@ -333,6 +333,35 @@ class ScreenshotTest {
         compose.onAllNodes(androidx.compose.ui.test.hasScrollToIndexAction())[0].performTouchInput { swipeUp(startY = bottom * 0.8f, endY = bottom * 0.35f, durationMillis = 600) }
         settle()
         compose.onRoot().captureRoboImage("build/screenshots/23_money_split.png")
+    }
+
+    /** A stand-in "photo": sky gradient, sun and hills, so the screenshot shows how real photos sit in the card. */
+    private fun fakePhoto(name: String, hue: Float): java.io.File {
+        val bmp = android.graphics.Bitmap.createBitmap(800, 450, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(bmp)
+        val sky = android.graphics.Paint().apply { shader = android.graphics.LinearGradient(0f, 0f, 0f, 450f,
+            android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.55f, 0.95f)), android.graphics.Color.HSVToColor(floatArrayOf((hue + 40) % 360, 0.35f, 1f)),
+            android.graphics.Shader.TileMode.CLAMP) }
+        c.drawRect(0f, 0f, 800f, 450f, sky)
+        c.drawCircle(600f, 140f, 60f, android.graphics.Paint().apply { color = android.graphics.Color.argb(220, 255, 236, 180) })
+        val hill = android.graphics.Paint().apply { color = android.graphics.Color.HSVToColor(floatArrayOf((hue + 120) % 360, 0.5f, 0.45f)) }
+        c.drawCircle(200f, 620f, 330f, hill)
+        c.drawCircle(650f, 680f, 360f, android.graphics.Paint().apply { color = android.graphics.Color.HSVToColor(floatArrayOf((hue + 140) % 360, 0.55f, 0.32f)) })
+        val f = java.io.File(ApplicationProvider.getApplicationContext<WanderlustApp>().cacheDir, "$name.png"); f.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        return f
+    }
+
+    @Test fun placesWithPhotos() {
+        addMappedStops()
+        val photos = mapOf("Kiyomizu-dera" to 20f, "Gion Shirakawa" to 330f, "Fushimi Inari" to 10f)
+        com.wanderlust.app.places.PlacePhotos.testOverride = { p -> photos.entries.firstOrNull { p.name.startsWith(it.key) }?.let { fakePhoto(it.key.replace(' ', '_'), it.value) } }
+        try {
+            render("29_tmp") { TripDetailScreen(rememberNavController(), kyoto, "PLAN") }
+            compose.onAllNodesWithText("Places")[0].performClick()
+            compose.mainClock.autoAdvance = true
+            repeat(6) { compose.waitForIdle(); Thread.sleep(500); org.robolectric.shadows.ShadowLooper.idleMainLooper() }
+            compose.onRoot().captureRoboImage("build/screenshots/29_places_photos.png")
+        } finally { com.wanderlust.app.places.PlacePhotos.testOverride = null }
     }
 
     @Test fun vault() {

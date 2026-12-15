@@ -13,12 +13,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Directions
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
@@ -87,7 +90,8 @@ private val quickCategories = listOf(PlaceCategory.ATTRACTION, PlaceCategory.DIN
  * @param centerOn place name to centre on when there are no pins yet (e.g. the trip destination)
  */
 @Composable
-fun MapExplorer(places: List<Place>, trips: List<Trip>, fixedTripId: Long?, centerOn: String?, modifier: Modifier = Modifier, mapHeight: Int = 380, countries: List<VisitedCountry> = emptyList()) {
+fun MapExplorer(places: List<Place>, trips: List<Trip>, fixedTripId: Long?, centerOn: String?, modifier: Modifier = Modifier, mapHeight: Int = 380, countries: List<VisitedCountry> = emptyList(),
+                lodgings: List<com.wanderlust.app.data.Lodging> = emptyList()) {
     val app = LocalApp.current
     val context = LocalContext.current
     val focus = LocalFocusManager.current
@@ -151,16 +155,25 @@ fun MapExplorer(places: List<Place>, trips: List<Trip>, fixedTripId: Long?, cent
             }
         }
 
-        OsmMap(places, selected, centerOn, Modifier.fillMaxWidth().height(mapHeight.dp).clip(RoundedCornerShape(24.dp)), countries,
+        val route = remember(places, fixedTripId) { if (fixedTripId != null) com.wanderlust.app.domain.Directions.route(places) else emptyList() }
+        OsmMap(places, selected, centerOn, Modifier.fillMaxWidth().height(mapHeight.dp).clip(RoundedCornerShape(24.dp)), countries, route = route,
             onPlaceTap = { p -> tappedPlace = places.firstOrNull { it.id == p.id }; tappedCountry = null; selected = null },
             onCountryTap = { c -> tappedCountry = c; tappedPlace = null; selected = null })
-        Text(if (countries.isNotEmpty()) "Tap a pin or a shaded country to see details or remove it" else "Tap a pin to see details or remove it",
+        Text(if (countries.isNotEmpty()) "Tap a pin or a shaded country to see details or remove it"
+            else if (route.size > 1) "The line follows your plan in visit order · tap a pin for photos and directions from the previous stop"
+            else "Tap a pin for details and directions",
             fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
         // keep the card in sync with the latest data (e.g. after toggling visited)
         tappedPlace?.let { tp -> places.firstOrNull { it.id == tp.id } ?: run { tappedPlace = null; null } }?.let { p ->
             val trip = trips.firstOrNull { it.id == p.tripId }
             GlassCard(Modifier.fillMaxWidth()) {
+              Column {
+                val area = trip?.destination.orEmpty()
+                com.wanderlust.app.places.rememberPlacePhoto(p, area)?.let { photo ->
+                    androidx.compose.foundation.Image(photo, p.name, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier.fillMaxWidth().height(160.dp))
+                }
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("${PlaceCategory.of(p.category).emoji}  ${p.name}", fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
@@ -175,8 +188,17 @@ fun MapExplorer(places: List<Place>, trips: List<Trip>, fixedTripId: Long?, cent
                         Text("Visited", Modifier.weight(1f))
                         androidx.compose.material3.Switch(checked = p.visited, onCheckedChange = { v -> app.appScope.launch { app.repo.savePlace(p.copy(visited = v)) } })
                     }
-                    OutlinedButton(onClick = { confirmRemove = true }) { Text("🗑  Remove from map") }
+                    val from = remember(p, places, lodgings) { com.wanderlust.app.domain.Directions.cameFrom(p, places, lodgings, area) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Button(onClick = { com.wanderlust.app.domain.Directions.open(context, com.wanderlust.app.domain.Directions.placeUrl(p, from?.second, area)) },
+                            modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Default.Directions, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+                            Text(from?.let { "From ${it.first}" } ?: "Directions", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(onClick = { confirmRemove = true }) { Text("🗑  Remove") }
+                    }
                 }
+              }
             }
         }
         tappedCountry?.let { c ->
@@ -257,6 +279,7 @@ fun OsmMap(
     countries: List<VisitedCountry> = emptyList(),
     onPlaceTap: (Place) -> Unit = {},
     onCountryTap: (VisitedCountry) -> Unit = {},
+    route: List<Place> = emptyList(),
 ) {
     val context = LocalContext.current
     val map = remember {
@@ -328,6 +351,15 @@ fun OsmMap(
                 })
             }
         }
+        // the day-by-day route through the planned places, under the pins
+        if (route.size > 1) mv.overlays.add(org.osmdroid.views.overlay.Polyline(mv).apply {
+            setPoints(route.map { GeoPoint(it.latitude!!, it.longitude!!) })
+            outlinePaint.color = Coral.copy(alpha = 0.8f).toArgb()
+            outlinePaint.strokeWidth = 7f
+            outlinePaint.strokeCap = android.graphics.Paint.Cap.ROUND
+            outlinePaint.pathEffect = android.graphics.DashPathEffect(floatArrayOf(22f, 16f), 0f)
+            setOnClickListener { _, _, _ -> false }
+        })
         mapped.forEach { p ->
             mv.overlays.add(Marker(mv).apply {
                 position = GeoPoint(p.latitude!!, p.longitude!!)
