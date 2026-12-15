@@ -135,6 +135,10 @@ fun TripDetailScreen(nav: NavHostController, tripId: Long) {
     val f = full ?: return
     val p = palette(f.trip.themeIndex)
     val weather by com.wanderlust.app.weather.rememberTripWeather(f)
+    // places added without coordinates (e.g. by AI import) get located in the background → own weather + map pins
+    androidx.compose.runtime.LaunchedEffect(f.trip.id, f.places.count { it.latitude == null }) {
+        if (f.places.any { it.latitude == null }) app.appScope.launch { com.wanderlust.app.weather.PlaceLocator.locateMissing(context.applicationContext, app.repo, f) }
+    }
 
     Scaffold(
         containerColor = Night,
@@ -169,7 +173,7 @@ fun TripDetailScreen(nav: NavHostController, tripId: Long) {
                 Spacer(Modifier.height(12.dp))
             }
             when (tab) {
-                TripTab.OVERVIEW -> overview(f, nav, weather.days, onExport = {
+                TripTab.OVERVIEW -> overview(f, nav, weather, onExport = {
                     scope.launch {
                         runCatching { ItineraryPdf.export(context, f, weather) }
                             .onSuccess { file -> app.files.share(context, file, "application/pdf", "${f.trip.name} itinerary") }
@@ -177,7 +181,7 @@ fun TripDetailScreen(nav: NavHostController, tripId: Long) {
                     }
                 }, onArchive = { app.appScope.launch { app.repo.saveTrip(f.trip.copy(isArchived = !f.trip.isArchived)) } })
                 TripTab.BOOKINGS -> bookings(f, nav)
-                TripTab.PLAN -> plan(f, nav, weather.days)
+                TripTab.PLAN -> plan(f, nav, weather)
                 TripTab.PLACES -> places(f, nav, onToggle = { pl -> app.appScope.launch { app.repo.savePlace(pl.copy(visited = !pl.visited)) } })
                 TripTab.CHECKLIST -> item { Checklist(f) }
                 TripTab.EXPENSES -> item { com.wanderlust.app.expenses.ExpensesTab(f, nav) }
@@ -219,7 +223,7 @@ private fun Header(f: TripFull, onBack: () -> Unit, onEdit: () -> Unit) {
     }
 }
 
-private fun LazyListScope.overview(f: TripFull, nav: NavHostController, weather: Map<java.time.LocalDate, com.wanderlust.app.weather.DayWeather>, onExport: () -> Unit, onArchive: () -> Unit) {
+private fun LazyListScope.overview(f: TripFull, nav: NavHostController, weather: com.wanderlust.app.weather.TripWeather, onExport: () -> Unit, onArchive: () -> Unit) {
     val t = f.trip
     val status = TravelRepository.tripStatus(t)
     val target = Countdowns.target(t, f.transports)
@@ -233,7 +237,12 @@ private fun LazyListScope.overview(f: TripFull, nav: NavHostController, weather:
         }
         Spacer(Modifier.height(14.dp))
     }
-    if (weather.isNotEmpty()) item { WeatherStrip(weather) }
+    val todaySpots = weather.spotsOn(java.time.LocalDate.now())
+    if (status == TripStatus.ONGOING && todaySpots.isNotEmpty()) item {
+        com.wanderlust.app.weather.TodayWeatherCard(todaySpots, Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+        Spacer(Modifier.height(10.dp))
+    }
+    if (!weather.isEmpty()) item { com.wanderlust.app.weather.TripWeatherStrip(weather) }
     item {
         Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             FeatureCard("🗺️", "Visual itinerary", "Your days, beautifully laid out", listOf(Violet, Coral), Modifier.weight(1f)) { nav.navigate(Routes.itinerary(t.id)) }
@@ -313,7 +322,7 @@ private fun LazyListScope.bookings(f: TripFull, nav: NavHostController) {
     }
 }
 
-private fun LazyListScope.plan(f: TripFull, nav: NavHostController, weather: Map<java.time.LocalDate, com.wanderlust.app.weather.DayWeather>) {
+private fun LazyListScope.plan(f: TripFull, nav: NavHostController, weather: com.wanderlust.app.weather.TripWeather) {
     val it = ItineraryBuilder.build(f)
     item {
         Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -329,10 +338,10 @@ private fun LazyListScope.plan(f: TripFull, nav: NavHostController, weather: Map
                     Text(if (d.index >= 1) "Day ${d.index}" else "Travel day", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = MaterialTheme.colorScheme.secondary)
                     Spacer(Modifier.width(10.dp))
                     Text(d.date.format(dayFmt), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(weather[d.date]?.let { "   ${it.emoji} ${it.temps()}" + (it.place.takeIf { p -> p.isNotBlank() }?.let { p -> " · $p" } ?: "") } ?: "",
-                        fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Spacer(Modifier.weight(1f))
                     TextButton(onClick = { nav.navigate(Routes.activity(f.trip.id, 0, d.date.toString())) }) { Text("+ Add") }
                 }
+                com.wanderlust.app.weather.SpotChips(weather.spotsOn(d.date), Modifier.padding(bottom = 6.dp))
                 if (d.events.isEmpty()) Text("Free day — add an activity or ask the AI for ideas", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 d.events.forEach { e ->
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable {
@@ -344,7 +353,8 @@ private fun LazyListScope.plan(f: TripFull, nav: NavHostController, weather: Map
                         }
                     }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(e.time?.format(timeFmt) ?: "", color = MaterialTheme.colorScheme.secondary, modifier = Modifier.width(50.dp), fontSize = 13.sp)
-                        Text("${e.emoji}  ${e.title}", maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
+                        Text("${e.emoji}  ${e.title}", maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                        if (e.kind == EventKind.PLACE) weather.places[e.refId]?.let { com.wanderlust.app.weather.PlaceWeatherBadge(it) }
                     }
                 }
                 d.sleepingAt?.let { Text("🌙  $it", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp)) }
@@ -514,28 +524,3 @@ private fun TripDocuments(docs: List<com.wanderlust.app.data.Attachment>) {
     }
 }
 
-@Composable
-private fun WeatherStrip(weather: Map<java.time.LocalDate, com.wanderlust.app.weather.DayWeather>) {
-    val days = weather.values.sortedBy { it.date }
-    val typical = days.all { it.typical }
-    Column(Modifier.padding(bottom = 14.dp)) {
-        SmallLabel(if (typical) "Typical weather where you’ll be (last year)" else "Weather where you’ll be", Modifier.padding(start = 20.dp, bottom = 6.dp))
-        androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(days.size) { i ->
-                val w = days[i]
-                GlassCard(corner = 18.dp) {
-                    Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(w.date.format(java.time.format.DateTimeFormatter.ofPattern("EEE d")), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (w.place.isNotBlank()) Text(w.place, fontSize = 10.sp, color = MaterialTheme.colorScheme.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 84.dp))
-                        Text(w.emoji, fontSize = 26.sp)
-                        Text(w.temps(), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                        w.rainChance?.takeIf { it >= 30 }?.let { Text("💧$it%", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        if (w.typical && !typical) Text("typical", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-        }
-        Text("Weather data by Open-Meteo.com", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 20.dp, top = 4.dp))
-    }
-}

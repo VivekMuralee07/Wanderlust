@@ -267,6 +267,7 @@ private fun HeroTrip(trip: Trip, transports: List<Transport>, onClick: () -> Uni
                 LiveCountdown(target)
             } else if (status == TripStatus.ONGOING) {
                 Text("Enjoy every moment ✨  Tap to see today’s plan", color = Color.White, fontWeight = FontWeight.SemiBold)
+                HeroTodayWeather(trip.id)
             }
         }
     }
@@ -366,4 +367,18 @@ private fun PastTripRow(trip: Trip, onClick: () -> Unit) {
             Text(Countdowns.label(trip), color = MaterialTheme.colorScheme.secondary, fontSize = 12.sp, modifier = Modifier.border(1.dp, Color.Transparent, CircleShape))
         }
     }
+}
+
+/** During a trip: today's weather at the places planned for today. */
+@Composable
+private fun HeroTodayWeather(tripId: Long) {
+    val app = LocalApp.current
+    val full by remember(tripId) { app.repo.tripFull(tripId) }.collectAsState(initial = null)
+    val f = full ?: return
+    val weather by com.wanderlust.app.weather.rememberTripWeather(f)
+    val spots = weather.spotsOn(java.time.LocalDate.now())
+    if (spots.isEmpty()) return
+    Spacer(Modifier.height(8.dp))
+    Text("Today: " + spots.take(3).joinToString("   ") { "${it.weather.emoji} ${it.label} ${it.weather.temps()}" },
+        color = Color.White, fontSize = 13.sp, maxLines = 2)
 }

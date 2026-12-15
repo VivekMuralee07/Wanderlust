@@ -156,23 +156,48 @@ class ScreenshotTest {
         assertEquals(175, com.wanderlust.app.data.Countries.shapes(ApplicationProvider.getApplicationContext()).size)
     }
 
-    @Test fun visualItinerary() {
-        // fake weather so the per-day / per-place weather can be seen without network
+    /** Fake weather so per-day / per-place weather can be seen without network. */
+    private fun fakeWeather() {
         com.wanderlust.app.weather.Weather.testOverride = { full ->
             val start = full.trip.startDate!!
             val days = (-1..6).associate { i ->
                 val d = start.plusDays(i.toLong())
                 d to com.wanderlust.app.weather.DayWeather(d, listOf(1, 1, 2, 61, 0, 3, 80, 1)[i + 1], 13.0 + (i + 1) % 3, 6.0 + (i + 1) % 2, 20,
-                    typical = true, place = if (i < 0) "Tokyo" else "Kyoto")
+                    typical = false, place = if (i < 0) "Tokyo" else "Kyoto")
             }
-            com.wanderlust.app.weather.TripWeather(days, full.places.associate { p -> p.id to days.getValue(p.visitAt!!.toLocalDate()).copy(code = 0, maxC = 14.0) })
+            val spots = days.mapValues { (d, w) ->
+                listOf(com.wanderlust.app.weather.Spot("Kyoto", w, listOf("Fushimi Inari")),
+                    com.wanderlust.app.weather.Spot("Arashiyama", w.copy(code = 61, maxC = 11.0, minC = 5.0, rainChance = 70), listOf("Bamboo Grove")))
+                    .take(if (d.dayOfMonth % 2 == 0) 2 else 1)
+            }
+            com.wanderlust.app.weather.TripWeather(days, full.places.associate { p -> p.id to days.getValue(p.visitAt!!.toLocalDate()).copy(code = 0, maxC = 14.0) }, spots)
         }
+    }
+
+    @Test fun visualItinerary() {
+        fakeWeather()
         try {
             render("04_visual_itinerary") {
                 val nav = rememberNavController()
                 NavHost(nav, "it") { composable("it") { VisualItineraryScreen(nav, kyoto) } }
             }
         } finally { com.wanderlust.app.weather.Weather.testOverride = null }
+    }
+
+    @Test fun itineraryTabWeather() {
+        fakeWeather()
+        try {
+            render("10_tmp") { TripDetailScreen(rememberNavController(), kyoto) }
+            compose.onAllNodesWithText("Itinerary")[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+            settle()
+            compose.onRoot().captureRoboImage("build/screenshots/10_itinerary_tab_weather.png")
+        } finally { com.wanderlust.app.weather.Weather.testOverride = null }
+    }
+
+    @Test fun overviewWeather() {
+        fakeWeather()
+        try { render("11_overview_weather") { TripDetailScreen(rememberNavController(), kyoto) } }
+        finally { com.wanderlust.app.weather.Weather.testOverride = null }
     }
 
     @Test fun journalSummary() = render("05_journal_summary") {

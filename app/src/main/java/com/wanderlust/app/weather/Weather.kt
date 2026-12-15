@@ -33,16 +33,26 @@ data class DayWeather(
     fun temps(): String = "${Weather.temp(maxC)}/${Weather.temp(minC)}"
 }
 
-/** Weather for each trip day (at that day's planned location) and for each planned place. */
+/** Weather at one location on one day, and which planned places are there. */
+data class Spot(val label: String, val weather: DayWeather, val places: List<String> = emptyList())
+
+/**
+ * Weather for the trip: [days] = the main location each day, [places] = each planned place on its day,
+ * [spots] = every distinct location you visit each day (places in the same city share one spot).
+ */
 data class TripWeather(
     val days: Map<LocalDate, DayWeather> = emptyMap(),
     val places: Map<Long, DayWeather> = emptyMap(),
+    val spots: Map<LocalDate, List<Spot>> = emptyMap(),
 ) {
-    fun isEmpty() = days.isEmpty()
+    fun isEmpty() = days.isEmpty() && spots.isEmpty()
+    /** The spots for [date], falling back to the day's main location. */
+    fun spotsOn(date: LocalDate): List<Spot> = spots[date]?.takeIf { it.isNotEmpty() }
+        ?: days[date]?.let { listOf(Spot(it.place, it)) } ?: emptyList()
 }
 
 /** Where the traveler is on a day, and why we think so. */
-data class DayLocation(val lat: Double, val lon: Double, val label: String)
+data class DayLocation(val lat: Double, val lon: Double, val label: String, val countryCode: String = "")
 
 /**
  * Weather from Open-Meteo (free, no key) that follows the itinerary: each day uses the city of the
@@ -73,17 +83,61 @@ object Weather {
         val dayLocations = locateDays(full, dates, geo)
         // fetch each distinct city once (rounded to ~10 km)
         fun key(l: DayLocation) = "${(l.lat * 10).roundToInt()},${(l.lon * 10).roundToInt()}"
-        val placeLocs = full.places.filter { it.latitude != null && it.visitAt != null && it.visitAt.toLocalDate() in dates }
-            .associate { it.id to DayLocation(it.latitude!!, it.longitude!!, it.city) }
+        // every planned place on these dates: its own coordinates, or else its city
+        val placeLocs = mutableMapOf<Long, DayLocation>()
+        full.places.filter { it.visitAt != null && it.visitAt.toLocalDate() in dates }.forEach { p ->
+            val loc = if (p.latitude != null && p.longitude != null) DayLocation(p.latitude, p.longitude, p.city)
+            else p.city.takeIf { it.isNotBlank() }?.let { c -> geo.locate(listOf(c, p.countryName.ifBlank { t.destination }).filter { it.isNotBlank() }.joinToString(", "), fallback = c) }
+            if (loc != null) placeLocs[p.id] = loc
+        }
         val series = (dayLocations.values + placeLocs.values).distinctBy(::key).associate { l -> key(l) to runCatching { fetch(l, from, end) }.getOrDefault(emptyMap()) }
+        val lookup: (DayLocation, LocalDate) -> DayWeather? = { l, d -> series[key(l)]?.get(d) }
 
         TripWeather(
-            days = dayLocations.mapNotNull { (d, l) -> series[key(l)]?.get(d)?.copy(place = l.label)?.let { d to it } }.toMap(),
+            days = dayLocations.mapNotNull { (d, l) -> lookup(l, d)?.copy(place = l.label)?.let { d to it } }.toMap(),
             places = placeLocs.mapNotNull { (id, l) ->
                 val d = full.places.first { it.id == id }.visitAt!!.toLocalDate()
-                series[key(l)]?.get(d)?.copy(place = l.label)?.let { id to it }
+                lookup(l, d)?.copy(place = l.label)?.let { id to it }
             }.toMap(),
+            spots = buildSpots(full, dates, placeLocs, dayLocations, lookup),
         )
+    }
+
+    /**
+     * For each date: one spot per distinct location (rounded to ~10 km) among that day's planned places, in
+     * visit order; days without places get their main location.
+     */
+    private fun distanceKm(a: DayLocation, b: DayLocation) = PlaceLocator.distanceKm(a, b)
+
+    internal fun buildSpots(
+        full: TripFull,
+        dates: List<LocalDate>,
+        placeLocs: Map<Long, DayLocation>,
+        dayLocations: Map<LocalDate, DayLocation>,
+        lookup: (DayLocation, LocalDate) -> DayWeather?,
+    ): Map<LocalDate, List<Spot>> {
+        return dates.associateWith { d ->
+            val todays = full.places.filter { it.visitAt?.toLocalDate() == d && it.id in placeLocs }.sortedBy { it.visitAt }
+            if (todays.isEmpty()) {
+                dayLocations[d]?.let { l -> lookup(l, d)?.let { w -> listOf(Spot(l.label, w.copy(place = l.label))) } } ?: emptyList()
+            } else {
+                // same city name → same spot; otherwise anything within ~15 km of a spot joins it
+                val groups = mutableListOf<MutableList<com.wanderlust.app.data.Place>>()
+                todays.forEach { p ->
+                    val l = placeLocs.getValue(p.id)
+                    val g = groups.firstOrNull { g -> p.city.isNotBlank() && g.any { it.city.equals(p.city, ignoreCase = true) } }
+                        ?: groups.firstOrNull { g -> g.none { it.city.isNotBlank() && p.city.isNotBlank() } && distanceKm(placeLocs.getValue(g.first().id), l) < 15 }
+                    if (g != null) g += p else groups += mutableListOf(p)
+                }
+                groups.mapNotNull { group ->
+                    val l = placeLocs.getValue(group.first().id)
+                    // name the spot after its city, or the place itself when the city is unknown
+                    val label = group.map { it.city }.filter { it.isNotBlank() }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
+                        ?: l.label.ifBlank { group.first().name }
+                    lookup(l, d)?.let { w -> Spot(label, w.copy(place = label), group.map { it.name }) }
+                }
+            }
+        }.filterValues { it.isNotEmpty() }
     }
 
     /** Works out where the traveler is each day from the itinerary. */
@@ -175,8 +229,8 @@ internal class GeoCache(context: Context) {
         if (q.isBlank()) return null
         prefs.getString(q, null)?.let { s ->
             if (s == "-") return null
-            val (lat, lon, label) = s.split('|', limit = 3)
-            return DayLocation(lat.toDouble(), lon.toDouble(), label)
+            val parts = s.split('|', limit = 4)
+            return DayLocation(parts[0].toDouble(), parts[1].toDouble(), parts[2], parts.getOrElse(3) { "" })
         }
         val wait = 1100 - (System.currentTimeMillis() - lastNetwork)
         if (wait > 0) delay(wait)
@@ -184,8 +238,8 @@ internal class GeoCache(context: Context) {
         val r = runCatching { Geocoder.search(query).firstOrNull() }.getOrElse { return null } // network error: don't cache
         if (r == null) { prefs.edit().putString(q, "-").apply(); return null }
         val label = r.city.ifBlank { r.name.ifBlank { query } }
-        prefs.edit().putString(q, "${r.lat}|${r.lon}|$label").apply()
-        return DayLocation(r.lat, r.lon, label)
+        prefs.edit().putString(q, "${r.lat}|${r.lon}|${label.replace("|", " ")}|${r.countryCode}").apply()
+        return DayLocation(r.lat, r.lon, label, r.countryCode)
     }
 }
 
@@ -195,11 +249,48 @@ fun rememberTripWeather(full: TripFull): State<TripWeather> {
     val context = LocalContext.current.applicationContext
     val signature = Triple(
         listOf(full.trip.id, full.trip.startDate, full.trip.endDate, full.trip.destination),
-        full.places.map { listOf(it.id, it.latitude, it.longitude, it.visitAt?.toLocalDate()) },
+        full.places.map { listOf(it.id, it.latitude, it.longitude, it.city, it.visitAt?.toLocalDate()) },
         full.lodgings.map { listOf(it.address, it.name, it.checkIn?.toLocalDate(), it.checkOut?.toLocalDate()) } +
             full.transports.map { listOf(it.toLocation, it.toCode, it.arrival?.toLocalDate()) },
     )
     return produceState(initialValue = TripWeather(), signature) {
         value = runCatching { Weather.forTrip(context, full) }.getOrDefault(TripWeather())
+    }
+}
+
+/**
+ * Finds map coordinates for planned places that don't have any (e.g. added by AI import) and saves them,
+ * so they get their own weather and appear on the map. Matches far from the trip destination are ignored.
+ */
+object PlaceLocator {
+    private val running = ConcurrentHashMap.newKeySet<Long>()
+
+    suspend fun locateMissing(context: Context, repo: com.wanderlust.app.data.TravelRepository, full: TripFull) {
+        val missing = full.places.filter { it.latitude == null && it.name.isNotBlank() }
+        if (missing.isEmpty() || !running.add(full.trip.id)) return
+        try {
+            val geo = GeoCache(context)
+            val anchor = full.places.firstOrNull { it.latitude != null }?.let { DayLocation(it.latitude!!, it.longitude!!, it.city) }
+                ?: full.trip.destination.takeIf { it.isNotBlank() }?.let { geo.locate(it) }
+            missing.forEach { p ->
+                val area = listOf(p.city, p.countryName.ifBlank { full.trip.destination }).filter { it.isNotBlank() }.joinToString(", ")
+                val loc = geo.locate(listOf(p.name, area).filter { it.isNotBlank() }.joinToString(", "), fallback = p.name) ?: return@forEach
+                if (anchor != null && distanceKm(anchor, loc) > 1500) return@forEach // probably a different place with the same name
+                val fresh = repo.place(p.id) ?: return@forEach
+                if (fresh.latitude != null) return@forEach
+                repo.savePlace(fresh.copy(
+                    latitude = loc.lat, longitude = loc.lon,
+                    city = fresh.city.ifBlank { loc.label.takeIf { it != fresh.name } ?: "" },
+                    countryCode = fresh.countryCode.ifBlank { loc.countryCode },
+                ))
+            }
+        } finally { running.remove(full.trip.id) }
+    }
+
+    internal fun distanceKm(a: DayLocation, b: DayLocation): Double {
+        val r = 6371.0
+        val dLat = Math.toRadians(b.lat - a.lat); val dLon = Math.toRadians(b.lon - a.lon)
+        val h = Math.sin(dLat / 2).let { it * it } + Math.cos(Math.toRadians(a.lat)) * Math.cos(Math.toRadians(b.lat)) * Math.sin(dLon / 2).let { it * it }
+        return 2 * r * Math.asin(Math.sqrt(h))
     }
 }
