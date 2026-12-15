@@ -329,6 +329,13 @@ private fun LazyListScope.plan(f: TripFull, nav: NavHostController, weather: com
             OutlinedButton(onClick = { nav.navigate(Routes.itinerary(f.trip.id)) }, modifier = Modifier.weight(1f)) { Text("🗺️  Visual view") }
             OutlinedButton(onClick = { nav.navigate(Routes.scan(f.trip.id, "itinerary")) }, modifier = Modifier.weight(1f)) { Text("✨  Import (AI)") }
         }
+        if (f.itinerary.isNotEmpty() || f.places.isNotEmpty() || f.transports.isNotEmpty() || f.lodgings.isNotEmpty()) {
+            var clear by remember { mutableStateOf(false) }
+            TextButton(onClick = { clear = true }, modifier = Modifier.padding(horizontal = 12.dp)) {
+                Text("🗑  Clear itinerary…", color = MaterialTheme.colorScheme.error)
+            }
+            if (clear) ClearItineraryDialog(f, onDismiss = { clear = false })
+        }
     }
     if (it.days.isEmpty()) item { EmptyState("📅", "Set your trip dates", "Add dates to the trip and each day will appear here.") }
     items(it.days, key = { d -> d.date.toString() }) { d ->

@@ -116,6 +116,25 @@ class TravelRepository(private val dao: TravelDao, private val files: FileStore)
         dao.deleteExpense(e)
     }
 
+    // ---- Clear a trip's plan (e.g. before re-importing an itinerary with AI)
+    data class ClearChoice(
+        val activities: Boolean = true,
+        val places: Boolean = true,
+        val transports: Boolean = false,
+        val lodgings: Boolean = false,
+        val documents: Boolean = false,
+    )
+
+    /** Deletes the chosen parts of a trip's plan. Expenses, journal, checklist and photos are never touched. */
+    suspend fun clearPlan(tripId: Long, choice: ClearChoice) {
+        if (choice.activities) dao.clearItineraryItems(tripId)
+        if (choice.places) dao.clearPlaces(tripId)
+        val full = tripFullOnce(tripId) ?: return
+        if (choice.transports) full.transports.forEach { deleteTransport(it) }
+        if (choice.lodgings) full.lodgings.forEach { deleteLodging(it) }
+        if (choice.documents) full.attachments.filter { it.ownerType == OwnerType.TRIP }.forEach { deleteAttachment(it) }
+    }
+
     // ---- Visited countries
     val visitedCountries = dao.visitedCountries()
     suspend fun saveCountry(c: VisitedCountry) = dao.upsertCountry(c)

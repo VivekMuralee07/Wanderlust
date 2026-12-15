@@ -155,6 +155,12 @@ fun SmartImportScreen(nav: NavHostController, initialTripId: Long, initialMode: 
         }
     }
 
+    // re-importing into a trip that already has a plan: optionally replace it
+    val targetFull by remember(tripId) { if (tripId != 0L) app.repo.tripFull(tripId) else kotlinx.coroutines.flow.flowOf(null) }.collectAsState(initial = null)
+    val hasPlan = targetFull?.let { it.itinerary.isNotEmpty() || it.places.isNotEmpty() } == true
+    var replace by remember(tripId, hasPlan) { mutableStateOf(hasPlan && mode == ImportMode.ITINERARY) }
+    var replaceChoice by remember(tripId) { mutableStateOf(com.wanderlust.app.data.TravelRepository.ClearChoice()) }
+
     fun save() {
         val p = plan ?: return
         saving = true
@@ -165,7 +171,7 @@ fun SmartImportScreen(nav: NavHostController, initialTripId: Long, initialMode: 
             activities = p.activities.filterIndexed { i, _ -> keep["a$i"] == true },
         )
         app.appScope.launch {
-            val tid = PlanSaver.save(app, tripId, selected, files.toList())
+            val tid = PlanSaver.save(app, tripId, selected, files.toList(), replace = if (tripId != 0L && replace) replaceChoice else null)
             withContext(Dispatchers.Main) {
                 onDone()
                 nav.popBackStack()
@@ -264,6 +270,21 @@ fun SmartImportScreen(nav: NavHostController, initialTripId: Long, initialMode: 
                     }
                 }
                 TripPicker(trips, tripId, allowNew = true) { tripId = it }
+                targetFull?.takeIf { tripId != 0L && (it.itinerary.isNotEmpty() || it.places.isNotEmpty() || it.transports.isNotEmpty() || it.lodgings.isNotEmpty()) }?.let { tf ->
+                    GlassCard(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(14.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Replace the current itinerary", fontWeight = FontWeight.SemiBold)
+                                    Text(if (replace) "These are deleted first, then the new import is saved" else "New items are added next to what’s already planned",
+                                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                androidx.compose.material3.Switch(checked = replace, onCheckedChange = { replace = it })
+                            }
+                            if (replace) com.wanderlust.app.ui.trips.ClearChoiceList(tf, replaceChoice) { replaceChoice = it }
+                        }
+                    }
+                }
                 if (tripId == 0L && p.destination.isNotBlank()) Text("New trip: ${p.destination} · ${dateRange(p.startDate, p.endDate)}", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 val n = keep.values.count { it }
                 Button(onClick = ::save, enabled = n > 0 && !saving, modifier = Modifier.fillMaxWidth()) {
