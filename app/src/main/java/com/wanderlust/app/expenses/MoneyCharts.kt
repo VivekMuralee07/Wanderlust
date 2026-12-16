@@ -89,7 +89,7 @@ fun CategoryDonut(expenses: List<Expense>, home: String) {
                     byCat.take(6).forEach { (c, v) ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(10.dp).clip(CircleShape).background(categoryColors[c] ?: Teal))
-                            Text("  ${c.emoji} ${c.label}", fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1)
+                            Text("  ${c.label}", fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1)
                             Text("${(v / total * 100).toInt()}%", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }

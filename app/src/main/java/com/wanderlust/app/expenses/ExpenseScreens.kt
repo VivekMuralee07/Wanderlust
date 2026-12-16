@@ -163,7 +163,7 @@ private fun ExpenseRow(e: Expense, companions: List<String>, onClick: () -> Unit
     val c = ExpenseCategory.of(e.category)
     GlassCard(Modifier.fillMaxWidth(), corner = 18.dp, onClick = onClick) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).clip(CircleShape).background(com.wanderlust.app.ui.theme.glass(0.08f)), contentAlignment = Alignment.Center) { Text(c.emoji, fontSize = 20.sp) }
+            com.wanderlust.app.ui.components.CategoryBadge(com.wanderlust.app.ui.components.CategoryIcons.expense(c), 42.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(e.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)

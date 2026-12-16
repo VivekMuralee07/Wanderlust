@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -60,10 +62,17 @@ import kotlin.math.abs
 
 /** Trip cover: the user's photo, or a generated gradient "postcard" in the trip's palette. */
 @Composable
-fun TripCover(trip: Trip, modifier: Modifier = Modifier, scrim: Boolean = true, content: @Composable BoxScope.() -> Unit = {}) {
+fun TripCover(trip: Trip, modifier: Modifier = Modifier, scrim: Boolean = true, credit: Boolean = false, content: @Composable BoxScope.() -> Unit = {}) {
     val p = palette(trip.themeIndex)
+    val art = com.wanderlust.app.ui.theme.rememberTripArt(trip)
     Box(modifier.background(p.brush)) {
-        if (trip.coverPath != null) {
+        if (art != null) {
+            // the trip's photo (or an automatic one of the destination) — fades in over the gradient
+            val shown = remember { androidx.compose.animation.core.Animatable(0f) }
+            LaunchedEffect(art) { shown.animateTo(1f, androidx.compose.animation.core.tween(450)) }
+            androidx.compose.foundation.Image(art.image, null, contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = shown.value })
+        } else if (trip.coverPath != null) {
             AsyncImage(model = File(trip.coverPath), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         } else {
             // decorative sun + hills, seeded by the trip name so every trip gets its own postcard
@@ -87,18 +96,25 @@ fun TripCover(trip: Trip, modifier: Modifier = Modifier, scrim: Boolean = true, 
                 drawPath(hills2, Color.Black.copy(alpha = 0.22f))
             }
         }
-        if (scrim) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f)))))
+        if (scrim) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+            0f to Color.Black.copy(alpha = 0.25f), 0.35f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.72f))))
+        // photo credit tucked under the top-right button, clear of titles and countdowns
+        if (credit) art?.credit?.let {
+            Text("Photo: $it", fontSize = 9.sp, color = Color.White.copy(alpha = 0.75f),
+                modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 62.dp, end = 14.dp))
+        }
         content()
     }
 }
 
 @Composable
-fun GlassCard(modifier: Modifier = Modifier, corner: Dp = 24.dp, onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
+fun GlassCard(modifier: Modifier = Modifier, corner: Dp = 22.dp, onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
     Box(
         modifier
             .clip(RoundedCornerShape(corner))
-            .background(if (LocalIsDark.current) glass(0.07f) else MaterialTheme.colorScheme.surface)
-            .border(1.dp, if (LocalIsDark.current) glass(0.12f) else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(corner))
+            // calm, solid surfaces (no translucency): content reads the same on any background
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(corner))
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     ) { content() }
 }

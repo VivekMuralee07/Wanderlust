@@ -259,7 +259,7 @@ private fun HeroTrip(trip: Trip, transports: List<Transport>, onClick: () -> Uni
     val target = Countdowns.target(trip, transports)
     TripCover(
         trip,
-        Modifier.padding(horizontal = 20.dp).sharedTripCover(trip.id).fillMaxWidth().height(360.dp).clip(RoundedCornerShape(32.dp)).clickable(onClick = onClick),
+        Modifier.padding(horizontal = 20.dp).sharedTripCover(trip.id).fillMaxWidth().height(380.dp).clip(RoundedCornerShape(32.dp)).clickable(onClick = onClick),
     ) {
         Column(Modifier.fillMaxSize().padding(22.dp)) {
             Row {
@@ -308,18 +308,19 @@ private fun EmptyHero(onCreate: () -> Unit) {
 @Composable
 private fun QuickActions(onNew: () -> Unit, onScan: () -> Unit, onAsk: () -> Unit, onWorld: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 20.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-        QuickAction(Icons.Default.Add, "New trip", listOf(Coral, Gold), onNew)
-        QuickAction(Icons.Default.DocumentScanner, "AI import", listOf(Teal, Sky), onScan)
-        QuickAction(Icons.Default.AutoAwesome, "Ask AI", listOf(Violet, Coral), onAsk)
-        QuickAction(Icons.Default.Public, "My world", listOf(Color(0xFF134E5E), Color(0xFF71B280)), onWorld)
+        QuickAction(Icons.Default.Add, "New trip", listOf(Coral), onNew)
+        QuickAction(Icons.Default.DocumentScanner, "AI import", listOf(Teal), onScan)
+        QuickAction(Icons.Default.AutoAwesome, "Ask AI", listOf(Color(0xFFA48BFF)), onAsk)
+        QuickAction(Icons.Default.Public, "My world", listOf(Color(0xFF71C287)), onWorld)
     }
 }
 
 @Composable
 private fun QuickAction(icon: ImageVector, label: String, colors: List<Color>, onClick: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(76.dp).clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick).padding(4.dp)) {
-        Box(Modifier.size(60.dp).clip(CircleShape).background(Brush.linearGradient(colors)), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, tint = Color.White)
+        Box(Modifier.size(60.dp).clip(RoundedCornerShape(20.dp)).background(colors.last().copy(alpha = 0.16f))
+            .border(1.dp, colors.last().copy(alpha = 0.28f), RoundedCornerShape(20.dp)), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, tint = colors.last())
         }
         Spacer(Modifier.height(6.dp))
         Text(label, fontSize = 12.sp, color = Color.White.copy(alpha = 0.85f), maxLines = 1)

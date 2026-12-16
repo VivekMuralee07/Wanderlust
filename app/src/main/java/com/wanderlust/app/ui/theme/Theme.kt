@@ -24,9 +24,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.wanderlust.app.R
 
-val Night = Color(0xFF0B1026)
-val NightRaised = Color(0xFF141B3A)
-val NightCard = Color(0xFF1B2347)
+val Night = Color(0xFF0E1220)
+val NightRaised = Color(0xFF161B2B)
+val NightCard = Color(0xFF1D2335)
 val Coral = Color(0xFFFF6B6B)
 val Gold = Color(0xFFFFC857)
 val Teal = Color(0xFF2EC4B6)
@@ -59,20 +59,20 @@ private val darkColors = darkColorScheme(
     surface = NightRaised, onSurface = Color.White,
     surfaceVariant = NightCard, onSurfaceVariant = Mist,
     surfaceContainer = NightRaised, surfaceContainerHigh = NightCard,
-    surfaceContainerHighest = Color(0xFF232C55), surfaceContainerLow = Color(0xFF10163A),
-    outline = Color(0xFF3A4475), outlineVariant = Color(0xFF2A3360),
+    surfaceContainerHighest = Color(0xFF262D43), surfaceContainerLow = Color(0xFF121726),
+    outline = Color(0xFF39415E), outlineVariant = Color(0xFF262C42),
 )
 
 private val lightColors = lightColorScheme(
     primary = Color(0xFFE0484F), onPrimary = Color.White,
     secondary = Color(0xFFB7791F), onSecondary = Color.White,
     tertiary = Color(0xFF168C82),
-    background = Color(0xFFF6F4FB), onBackground = Color(0xFF151933),
-    surface = Color.White, onSurface = Color(0xFF151933),
-    surfaceVariant = Color(0xFFECE9F5), onSurfaceVariant = Color(0xFF4A4F6A),
-    surfaceContainer = Color(0xFFF1EEF8), surfaceContainerHigh = Color(0xFFEAE6F4),
-    surfaceContainerHighest = Color(0xFFE3DEF0), surfaceContainerLow = Color(0xFFF8F6FC),
-    outline = Color(0xFFB4B0C8), outlineVariant = Color(0xFFDAD6E8),
+    background = Color(0xFFF7F5F0), onBackground = Color(0xFF161A28),
+    surface = Color.White, onSurface = Color(0xFF161A28),
+    surfaceVariant = Color(0xFFEFECE5), onSurfaceVariant = Color(0xFF555A6B),
+    surfaceContainer = Color(0xFFF2F0EA), surfaceContainerHigh = Color(0xFFECE9E2),
+    surfaceContainerHighest = Color(0xFFE5E2DA), surfaceContainerLow = Color(0xFFFBFAF7),
+    outline = Color(0xFFB9B5AA), outlineVariant = Color(0xFFE4E0D6),
 )
 
 // Fraunces (headings) + Inter (text), bundled variable fonts — SIL Open Font License (assets/licenses)
