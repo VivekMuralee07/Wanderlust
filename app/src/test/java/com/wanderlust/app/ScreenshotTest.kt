@@ -61,6 +61,8 @@ class ScreenshotTest {
     fun seed(): Unit = runBlocking {
         app = ApplicationProvider.getApplicationContext<WanderlustApp>().container
         app.settings.update { it.copy(travelerName = "Vivek") }
+        // trips get a stand-in "photo" cover (a real destination photo is downloaded on the phone)
+        com.wanderlust.app.places.PlacePhotos.testOverride = { p -> coverFor(p) }
         val repo = app.repo
         val start = LocalDate.now().plusDays(23)
         kyoto = repo.saveTrip(Trip(name = "Cherry Blossom Escape", destination = "Kyoto, Japan", startDate = start, endDate = start.plusDays(6),
@@ -351,17 +353,23 @@ class ScreenshotTest {
         return f
     }
 
+    private val coverHues = mapOf("Kyoto" to 330f, "Santorini" to 205f, "Lisbon" to 28f)
+    private fun coverFor(p: com.wanderlust.app.data.Place): java.io.File? =
+        if (p.id < 0) coverHues[p.name]?.let { fakePhoto("cover_${p.name}", it) } else null
+
+    @org.junit.After fun clearPhotoOverride() { com.wanderlust.app.places.PlacePhotos.testOverride = null }
+
     @Test fun placesWithPhotos() {
         addMappedStops()
         val photos = mapOf("Kiyomizu-dera" to 20f, "Gion Shirakawa" to 330f, "Fushimi Inari" to 10f)
-        com.wanderlust.app.places.PlacePhotos.testOverride = { p -> photos.entries.firstOrNull { p.name.startsWith(it.key) }?.let { fakePhoto(it.key.replace(' ', '_'), it.value) } }
+        com.wanderlust.app.places.PlacePhotos.testOverride = { p -> coverFor(p) ?: photos.entries.firstOrNull { p.name.startsWith(it.key) }?.let { fakePhoto(it.key.replace(' ', '_'), it.value) } }
         try {
             render("29_tmp") { TripDetailScreen(rememberNavController(), kyoto, "PLAN") }
             compose.onAllNodesWithText("Places")[0].performClick()
             compose.mainClock.autoAdvance = true
             repeat(6) { compose.waitForIdle(); Thread.sleep(500); org.robolectric.shadows.ShadowLooper.idleMainLooper() }
             compose.onRoot().captureRoboImage("build/screenshots/29_places_photos.png")
-        } finally { com.wanderlust.app.places.PlacePhotos.testOverride = null }
+        } finally { com.wanderlust.app.places.PlacePhotos.testOverride = { p -> coverFor(p) } }
     }
 
     @Test fun vault() {

@@ -57,6 +57,10 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Insights
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -153,6 +157,7 @@ import com.wanderlust.app.ui.components.TripCover
 import com.wanderlust.app.ui.itinerary.ItineraryPdf
 import com.wanderlust.app.ui.theme.Coral
 import com.wanderlust.app.ui.theme.Display
+import com.wanderlust.app.ui.theme.darken
 import com.wanderlust.app.ui.theme.Gold
 import com.wanderlust.app.ui.theme.Teal
 import com.wanderlust.app.ui.theme.Violet
@@ -241,14 +246,28 @@ fun TripDetailScreen(nav: NavHostController, tripId: Long, initialTab: String = 
         else -> null
     }
 
+    // the trip's colour comes from its cover photo (sea blue, sunset orange…), so each trip feels like its place
+    val art = com.wanderlust.app.ui.theme.rememberTripArt(f.trip)
+    val accent = com.wanderlust.app.ui.theme.tripAccent(f.trip, art)
+    // the + button steps aside while you scroll down through a list, and comes back when you scroll up
+    var fabShown by remember { mutableStateOf(true) }
+    LaunchedEffect(listState) {
+        var last = 0
+        androidx.compose.runtime.snapshotFlow { listState.firstVisibleItemIndex * 100_000 + listState.firstVisibleItemScrollOffset }.collect { pos ->
+            if (kotlin.math.abs(pos - last) > 24) { fabShown = pos < last || pos < 400; last = pos }
+        }
+    }
+    LaunchedEffect(tab) { fabShown = true }
+    com.wanderlust.app.ui.theme.TripColors(accent) {
     CompositionLocalProvider(com.wanderlust.app.ui.components.LocalDeleteRequest provides requestDelete) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = {
-            androidx.compose.animation.AnimatedVisibility(fabAction != null, enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
+            androidx.compose.animation.AnimatedVisibility(fabAction != null && (fabShown || addMenu), enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
                 Box {
-                    FloatingActionButton(onClick = { fabAction?.invoke() }, containerColor = p.accent, contentColor = Color.White) { Icon(Icons.Default.Add, "Add") }
+                    FloatingActionButton(onClick = { fabAction?.invoke() }, containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary) { Icon(Icons.Default.Add, "Add") }
                     BookingMenu(addMenu, { addMenu = false }, tripId, nav)
                 }
             }
@@ -316,6 +335,7 @@ fun TripDetailScreen(nav: NavHostController, tripId: Long, initialTab: String = 
         }
     }
     }
+    }
 }
 
 /** Five tabs that always fit: icon + short label. */
@@ -338,7 +358,7 @@ private fun TabBar(selected: TripTab, onSelect: (TripTab) -> Unit) {
 /** Slim title bar shown once the cover has scrolled away. */
 @Composable
 private fun CompactBar(f: TripFull, p: com.wanderlust.app.ui.theme.TripPalette, onBack: () -> Unit, onEdit: () -> Unit) {
-    Box(Modifier.fillMaxWidth().background(Brush.horizontalGradient(p.colors.map { it.copy(alpha = 0.22f) }))) {
+    Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow)) {
         Row(Modifier.statusBarsPadding().padding(horizontal = 4.dp, vertical = 4.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
             Column(Modifier.weight(1f)) {
@@ -385,7 +405,7 @@ private fun PrepCard(f: TripFull, weather: com.wanderlust.app.weather.TripWeathe
 @Composable
 private fun Header(f: TripFull, modifier: Modifier, onBack: () -> Unit, onEdit: () -> Unit) {
     val t = f.trip
-    TripCover(t, modifier.sharedTripCover(t.id).fillMaxWidth().height(280.dp)) {
+    TripCover(t, modifier.sharedTripCover(t.id).fillMaxWidth().height(300.dp), credit = true) {
         Row(Modifier.statusBarsPadding().padding(8.dp).fillMaxWidth()) {
             val c = IconButtonDefaults.iconButtonColors(containerColor = Color.Black.copy(alpha = 0.3f), contentColor = Color.White)
             IconButton(onClick = onBack, colors = c) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
@@ -426,13 +446,13 @@ private fun overview(f: TripFull, nav: NavHostController, weather: com.wanderlus
     if (!weather.isEmpty()) run { com.wanderlust.app.weather.TripWeatherStrip(weather) }
     run {
         Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            FeatureCard("🗺️", "Visual itinerary", "Your days, beautifully laid out", listOf(Violet, Coral), Modifier.weight(1f)) { nav.navigate(Routes.itinerary(t.id)) }
-            FeatureCard("📖", "Journal summary", "Your trip story & stats", listOf(Teal, Color(0xFF0F4C81)), Modifier.weight(1f)) { nav.navigate(Routes.summary(t.id)) }
+            FeatureCard(androidx.compose.material.icons.Icons.Default.AutoAwesomeMosaic, "Visual itinerary", "Your days, beautifully laid out", Color(0xFFA48BFF), Modifier.weight(1f)) { nav.navigate(Routes.itinerary(t.id)) }
+            FeatureCard(androidx.compose.material.icons.Icons.AutoMirrored.Filled.MenuBook, "Journal summary", "Your trip story & stats", Teal, Modifier.weight(1f)) { nav.navigate(Routes.summary(t.id)) }
         }
         Spacer(Modifier.height(12.dp))
         Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            FeatureCard("🧭", "Quick facts", "Local time, money, plugs, emergency", listOf(Gold, Coral), Modifier.weight(1f)) { nav.navigate(Routes.facts(t.id)) }
-            FeatureCard("📊", "Trip stats", "Distance, nights, spending — shareable", listOf(Color(0xFF0F4C81), Violet), Modifier.weight(1f)) { nav.navigate(Routes.tripStats(t.id)) }
+            FeatureCard(androidx.compose.material.icons.Icons.Default.Explore, "Quick facts", "Local time, money, plugs, emergency", Gold, Modifier.weight(1f)) { nav.navigate(Routes.facts(t.id)) }
+            FeatureCard(androidx.compose.material.icons.Icons.Default.Insights, "Trip stats", "Distance, nights, spending — shareable", Color(0xFF5B9BFF), Modifier.weight(1f)) { nav.navigate(Routes.tripStats(t.id)) }
         }
         Spacer(Modifier.height(14.dp))
     }
@@ -486,12 +506,20 @@ private fun overview(f: TripFull, nav: NavHostController, weather: com.wanderlus
 }
 
 @Composable
-private fun FeatureCard(emoji: String, title: String, body: String, colors: List<Color>, modifier: Modifier, onClick: () -> Unit) {
-    Column(modifier.clip(RoundedCornerShape(24.dp)).background(Brush.linearGradient(colors)).clickable(onClick = onClick).padding(16.dp)) {
-        Text(emoji, fontSize = 28.sp)
-        Spacer(Modifier.height(18.dp))
-        Text(title, fontWeight = FontWeight.Bold, color = Color.White)
-        Text(body, fontSize = 12.sp, color = Color.White.copy(alpha = 0.85f))
+private fun FeatureCard(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, body: String, color: Color, modifier: Modifier, onClick: () -> Unit) {
+    // calm tile: solid surface, one coloured icon, a hint of the colour in the corner
+    val tint = if (com.wanderlust.app.ui.theme.LocalIsDark.current) color else color.darken(0.55f)
+    Column(modifier.clip(RoundedCornerShape(22.dp))
+        .background(MaterialTheme.colorScheme.surface)
+        .background(Brush.radialGradient(listOf(color.copy(alpha = 0.16f), Color.Transparent), center = androidx.compose.ui.geometry.Offset(0f, 0f), radius = 420f))
+        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(22.dp))
+        .clickable(onClick = onClick).padding(16.dp)) {
+        Box(Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(color.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))
+        }
+        Spacer(Modifier.height(14.dp))
+        Text(title, fontWeight = FontWeight.Bold)
+        Text(body, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 16.sp)
     }
 }
 
@@ -637,7 +665,7 @@ private fun places(f: TripFull, nav: NavHostController, onToggle: (com.wanderlus
                 }
             }
             Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(46.dp).clip(CircleShape).background(com.wanderlust.app.ui.theme.glass(0.08f)), contentAlignment = Alignment.Center) { Text(cat.emoji, fontSize = 22.sp) }
+                com.wanderlust.app.ui.components.CategoryBadge(com.wanderlust.app.ui.components.CategoryIcons.place(cat), 46.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(pl.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -827,20 +855,21 @@ private fun TripDocuments(docs: List<com.wanderlust.app.data.Attachment>) {
 private fun AddBookingButton(tripId: Long, nav: NavHostController, p: com.wanderlust.app.ui.theme.TripPalette) {
     var open by remember { mutableStateOf(false) }
     val arrow by animateFloatAsState(if (open) 180f else 0f, label = "arrow")
+    val on = MaterialTheme.colorScheme.onPrimary
     Box(Modifier.padding(horizontal = 20.dp).fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(p.brush).clickable { open = true }.padding(horizontal = 16.dp, vertical = 14.dp),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)))).clickable { open = true }.padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(40.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.22f)), contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.Add, null, tint = Color.White)
+            Box(Modifier.size(40.dp).clip(CircleShape).background(on.copy(alpha = 0.2f)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.Add, null, tint = on)
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("Add a booking", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color.White)
-                Text("Upload tickets with AI, or enter one by hand", fontSize = 12.sp, color = Color.White.copy(alpha = 0.88f))
+                Text("Add a booking", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = on)
+                Text("Upload tickets with AI, or enter one by hand", fontSize = 12.sp, color = on.copy(alpha = 0.88f))
             }
-            Icon(Icons.Default.ExpandMore, null, tint = Color.White, modifier = Modifier.graphicsLayer { rotationZ = arrow })
+            Icon(Icons.Default.ExpandMore, null, tint = on, modifier = Modifier.graphicsLayer { rotationZ = arrow })
         }
         BookingMenu(open, { open = false }, tripId, nav)
     }
