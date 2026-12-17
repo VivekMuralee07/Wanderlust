@@ -172,6 +172,8 @@ data class ChecklistItem(
     val name: String,
     val isChecked: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
+    /** Where it goes on a flight: "" = suggested automatically, or CABIN / CHECKED / EITHER chosen by the user. */
+    @ColumnInfo(defaultValue = "") val bag: String = "",
 )
 
 @Entity(

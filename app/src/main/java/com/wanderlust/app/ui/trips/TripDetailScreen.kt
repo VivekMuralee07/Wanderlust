@@ -710,6 +710,8 @@ private fun Checklist(f: TripFull) {
             }) { Icon(Icons.Default.Add, "Add") }
         }
         Spacer(Modifier.height(8.dp))
+        val flying = com.wanderlust.app.domain.Baggage.flights(f.transports).isNotEmpty()
+        if (flying) BaggageRulesCard(f, Modifier.padding(vertical = 6.dp))
         f.checklist.groupBy { it.listName }.forEach { (name, items) ->
             SmallLabel(name, Modifier.padding(top = 10.dp, bottom = 2.dp))
             items.forEach { c ->
@@ -721,6 +723,7 @@ private fun Checklist(f: TripFull) {
                         modifier = Modifier.graphicsLayer { scaleX = bounce.value; scaleY = bounce.value })
                     Text(c.name, modifier = Modifier.weight(1f), color = if (c.isChecked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                         textDecoration = if (c.isChecked) androidx.compose.ui.text.style.TextDecoration.LineThrough else null)
+                    if (flying && com.wanderlust.app.domain.Baggage.isPackingList(c.listName)) BagChip(c)
                     IconButton(onClick = { app.appScope.launch { app.repo.deleteChecklist(c) } }) { Icon(Icons.Default.Delete, "Delete", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
             }
