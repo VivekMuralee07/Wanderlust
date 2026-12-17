@@ -6,6 +6,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
@@ -57,8 +58,22 @@ class ScreenshotTest {
     private var kyoto = 0L
     private var iceland = 0L
 
+    /**
+     * Robolectric's native graphics must first be used on the test thread. If a cover photo decoded on a
+     * background thread is the first use, the JVM aborts ("Class not found: java/nio/FloatBuffer").
+     */
+    private fun warmUpNativeGraphics() {
+        val bmp = android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888)
+        bmp.copyPixelsToBuffer(java.nio.ByteBuffer.allocate(bmp.byteCount))
+        android.graphics.Bitmap.createScaledBitmap(bmp, 2, 2, true)
+        val png = java.io.ByteArrayOutputStream().also { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        android.graphics.BitmapFactory.decodeByteArray(png, 0, png.size)
+        android.graphics.Canvas(bmp).drawColor(0)
+    }
+
     @Before
     fun seed(): Unit = runBlocking {
+        warmUpNativeGraphics()
         app = ApplicationProvider.getApplicationContext<WanderlustApp>().container
         app.settings.update { it.copy(travelerName = "Vivek") }
         // trips get a stand-in "photo" cover (a real destination photo is downloaded on the phone)
@@ -386,6 +401,37 @@ class ScreenshotTest {
             val nav = rememberNavController()
             NavHost(nav, "v") { composable("v") { com.wanderlust.app.vault.VaultScreen(nav) } }
         }
+    }
+
+    @Test fun cabinOrCheckIn() {
+        runBlocking {
+            val jl = app.repo.transportsOnce().first { it.tripId == kyoto && it.type == "PLANE" }
+            app.repo.saveTransport(jl.copy(notes = "Economy · Baggage 2PC"))
+            app.repo.saveChecklist(ChecklistItem(tripId = kyoto, name = "Power bank"))
+            app.repo.saveChecklist(ChecklistItem(tripId = kyoto, name = "Sunscreen"))
+            app.repo.saveChecklist(ChecklistItem(tripId = kyoto, name = "Trekking poles"))
+            app.repo.saveChecklist(ChecklistItem(tripId = kyoto, name = "Spare camera batteries", bag = "CHECKED"))
+        }
+        render("30_tmp") { TripDetailScreen(rememberNavController(), kyoto) }
+        val list = { compose.onAllNodes(androidx.compose.ui.test.hasScrollToIndexAction())[0] }
+        list().performTouchInput { swipeUp(startY = bottom * 0.85f, endY = bottom * 0.15f, durationMillis = 600) }
+        settle(800)
+        compose.onNodeWithText("Prep & packing").performClick()
+        settle()
+        repeat(4) {
+            if (compose.onAllNodesWithText("Cabin or check-in").fetchSemanticsNodes().isEmpty()) {
+                list().performTouchInput { swipeUp(startY = bottom * 0.85f, endY = bottom * 0.4f, durationMillis = 600) }
+                settle(800)
+            }
+        }
+        compose.onNodeWithText("Cabin or check-in").performClick()
+        settle()
+        list().performTouchInput { swipeUp(startY = bottom * 0.85f, endY = bottom * 0.45f, durationMillis = 600) }
+        settle()
+        compose.onRoot().captureRoboImage("build/screenshots/30_cabin_rules.png")
+        list().performTouchInput { swipeUp(startY = bottom * 0.85f, endY = bottom * 0.2f, durationMillis = 600) }
+        settle()
+        compose.onRoot().captureRoboImage("build/screenshots/31_cabin_tags.png")
     }
 
     @Test fun quickFacts() {

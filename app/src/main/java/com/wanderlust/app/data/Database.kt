@@ -162,6 +162,7 @@ interface TravelDao {
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
         AutoMigration(from = 3, to = 4),
+        AutoMigration(from = 4, to = 5),
     ],
 )
 @TypeConverters(Converters::class)
@@ -169,7 +170,7 @@ abstract class WanderlustDatabase : RoomDatabase() {
     abstract fun dao(): TravelDao
 
     companion object {
-        const val VERSION = 4
+        const val VERSION = 5
         const val NAME = "wanderlust.db"
         fun create(context: Context) = Room.databaseBuilder(context, WanderlustDatabase::class.java, NAME).build()
     }

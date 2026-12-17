@@ -48,7 +48,7 @@ object PlanSchema {
                 "seat" to str(""), "gate" to str(""),
                 "booking_reference" to str("PNR / confirmation number"),
                 "passenger_name" to str(""),
-                "notes" to str("Short extra info: terminal, baggage, class"),
+                "notes" to str("Short extra info: terminal, cabin class, checked baggage allowance written as e.g. 'Baggage 2PC' or 'Baggage 30 kg'"),
             ))),
             "lodgings" to arrayOf(obj(mapOf(
                 "source_file" to sourceFile,
