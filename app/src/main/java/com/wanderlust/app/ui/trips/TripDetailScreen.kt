@@ -443,7 +443,7 @@ private fun overview(f: TripFull, nav: NavHostController, weather: com.wanderlus
         com.wanderlust.app.weather.TodayWeatherCard(todaySpots, Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
         Spacer(Modifier.height(10.dp))
     }
-    if (!weather.isEmpty()) run { com.wanderlust.app.weather.TripWeatherStrip(weather) }
+    if (!weather.isEmpty()) run { com.wanderlust.app.weather.CityForecastSection(weather) }
     run {
         Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             FeatureCard(androidx.compose.material.icons.Icons.Default.AutoAwesomeMosaic, "Visual itinerary", "Your days, beautifully laid out", Color(0xFFA48BFF), Modifier.weight(1f)) { nav.navigate(Routes.itinerary(t.id)) }
