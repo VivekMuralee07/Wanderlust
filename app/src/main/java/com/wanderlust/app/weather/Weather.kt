@@ -73,7 +73,10 @@ data class TripWeather(
 }
 
 /** Where the traveler is on a day, and why we think so. */
-data class DayLocation(val lat: Double, val lon: Double, val label: String, val countryCode: String = "")
+data class DayLocation(val lat: Double, val lon: Double, val label: String, val countryCode: String = "", val elevation: Double? = null)
+
+/** Two points whose heights differ this much get separate forecasts (≈ 2–3 °C apart). */
+internal const val MAX_ELEVATION_GAP_M = 300.0
 
 /**
  * Weather from Open-Meteo (free, no key) that follows the itinerary: each day uses the city of the
@@ -102,8 +105,9 @@ object Weather {
 
         val geo = GeoCache(context)
         val dayLocations = locateDays(full, dates, geo)
-        // fetch each distinct city once (rounded to ~10 km)
-        fun key(l: DayLocation) = "${(l.lat * 10).roundToInt()},${(l.lon * 10).roundToInt()}"
+        // fetch each distinct city once (rounded to ~10 km, and to ~250 m of height: a mountain stop and the
+        // valley town in the same grid square get separate forecasts)
+        fun key(l: DayLocation) = "${(l.lat * 10).roundToInt()},${(l.lon * 10).roundToInt()}" + (l.elevation?.let { "@${(it / 250).roundToInt()}" } ?: "")
         // every planned place on these dates: its own coordinates, or else its city
         val placeLocs = mutableMapOf<Long, DayLocation>()
         full.places.filter { it.visitAt != null && it.visitAt.toLocalDate() in dates }.forEach { p ->
@@ -111,6 +115,11 @@ object Weather {
             else p.city.takeIf { it.isNotBlank() }?.let { c -> geo.locate(listOf(c, p.countryName.ifBlank { t.destination }).filter { it.isNotBlank() }.joinToString(", "), fallback = c) }
             if (loc != null) placeLocs[p.id] = loc
         }
+        // the height of every point, so the forecast is for that height (Alishan at 2,200 m, not the plains below)
+        val heights = Elevation.lookup(context, placeLocs.values + dayLocations.values)
+        fun withHeight(l: DayLocation) = l.copy(elevation = l.elevation ?: heights[Elevation.key(l)])
+        placeLocs.replaceAll { _, l -> withHeight(l) }
+        val dayLocsWithHeight = dayLocations.mapValues { (_, l) -> withHeight(l) }
         // One point per city: every place in "Kaohsiung" (and the hotel there) uses the same coordinates, so the
         // city chip, each place's badge and the day strip all show the same numbers. Without this, two places a
         // few km apart can fall in different forecast grid cells and "Kaohsiung" shows two temperatures.
@@ -119,12 +128,12 @@ object Weather {
             val k = cityKey(p.city.ifBlank { placeLocs.getValue(p.id).label })
             if (k.isNotBlank()) canonical.putIfAbsent(k, placeLocs.getValue(p.id))
         }
-        dayLocations.values.forEach { l -> cityKey(l.label).takeIf { it.isNotBlank() }?.let { canonical.putIfAbsent(it, l) } }
-        // (only within ~30 km, in case two different towns share a name)
+        dayLocsWithHeight.values.forEach { l -> cityKey(l.label).takeIf { it.isNotBlank() }?.let { canonical.putIfAbsent(it, l) } }
+        // (only within ~30 km, in case two different towns share a name, and at a similar height)
         fun same(l: DayLocation, city: String = l.label) =
-            canonical[cityKey(city)]?.takeIf { PlaceLocator.distanceKm(it, l) <= 30 }?.copy(label = l.label) ?: l
+            canonical[cityKey(city)]?.takeIf { PlaceLocator.distanceKm(it, l) <= 30 && Elevation.similar(it, l) }?.copy(label = l.label) ?: l
         full.places.filter { it.id in placeLocs }.forEach { p -> placeLocs[p.id] = same(placeLocs.getValue(p.id), p.city.ifBlank { placeLocs.getValue(p.id).label }) }
-        val days = dayLocations.mapValues { (_, l) -> same(l) }
+        val days = dayLocsWithHeight.mapValues { (_, l) -> same(l) }
 
         val series = (days.values + placeLocs.values).distinctBy(::key).associate { l -> key(l) to runCatching { fetch(l, from, end) }.getOrDefault(emptyMap()) }
         val lookup: (DayLocation, LocalDate) -> DayWeather? = { l, d -> series[key(l)]?.get(d) }
@@ -150,6 +159,8 @@ object Weather {
      * One forecast per city on the trip, covering every trip date. Cities are in the order you first visit them;
      * places in the same city (or within ~15 km of each other with no city) share one entry.
      */
+    private fun heightLabel(m: Double?) = m?.let { "%,d m".format(Locale.US, it.roundToInt()) } ?: "elsewhere"
+
     internal fun buildCities(
         full: TripFull,
         dates: List<LocalDate>,
@@ -162,8 +173,9 @@ object Weather {
         val cities = mutableListOf<City>()
         fun cityFor(label: String, l: DayLocation): City {
             val k = cityKey(label)
-            return cities.firstOrNull { k.isNotBlank() && cityKey(it.label) == k && distanceKm(it.loc, l) <= 30 }
-                ?: cities.firstOrNull { k.isBlank() && distanceKm(it.loc, l) < 15 }
+            return cities.firstOrNull { k.isNotBlank() && cityKey(it.label.substringBefore(" · ")) == k && distanceKm(it.loc, l) <= 30 && Elevation.similar(it.loc, l) }
+                ?: cities.firstOrNull { k.isBlank() && distanceKm(it.loc, l) < 15 && Elevation.similar(it.loc, l) }
+                ?: cities.firstOrNull { k.isNotBlank() && cityKey(it.label.substringBefore(" · ")) == k && distanceKm(it.loc, l) <= 30 }?.let { City("$label · ${heightLabel(l.elevation)}", l).also { cities += it } }
                 ?: City(label, l).also { cities += it }
         }
         for (d in dates) {
@@ -179,7 +191,8 @@ object Weather {
         return cities.sortedBy { it.visiting.firstOrNull() }.mapNotNull { c ->
             // the spelling your places use most often; on a tie the shortest ("Kaohsiung" rather than "Kaohsiung City")
             val label = c.names.ifEmpty { c.dayNames }.filter { it.isNotBlank() }.groupingBy { it }.eachCount().entries
-                .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key.length }).firstOrNull()?.key ?: c.label
+                .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key.length }).firstOrNull()?.key
+                ?.let { name -> if (" · " in c.label) "$name · ${c.label.substringAfter(" · ")}" else name } ?: c.label
             val all = series(c.loc)
             val days = dates.mapNotNull { d -> all[d]?.copy(place = label) }
             if (days.isEmpty()) null else CityForecast(label, days, c.visiting.toSet(), c.places.toList())
@@ -215,15 +228,18 @@ object Weather {
                 val groups = mutableListOf<MutableList<com.wanderlust.app.data.Place>>()
                 todays.forEach { p ->
                     val l = placeLocs.getValue(p.id)
-                    val g = groups.firstOrNull { g -> p.city.isNotBlank() && g.any { cityKey(it.city) == cityKey(p.city) } }
-                        ?: groups.firstOrNull { g -> g.none { it.city.isNotBlank() && p.city.isNotBlank() } && distanceKm(placeLocs.getValue(g.first().id), l) < 15 }
+                    val g = groups.firstOrNull { g -> p.city.isNotBlank() && g.any { cityKey(it.city) == cityKey(p.city) } && Elevation.similar(placeLocs.getValue(g.first().id), l) }
+                        ?: groups.firstOrNull { g -> g.none { it.city.isNotBlank() && p.city.isNotBlank() } && distanceKm(placeLocs.getValue(g.first().id), l) < 15 && Elevation.similar(placeLocs.getValue(g.first().id), l) }
                     if (g != null) g += p else groups += mutableListOf(p)
                 }
                 groups.mapNotNull { group ->
                     val l = placeLocs.getValue(group.first().id)
                     // name the spot after its city, or the place itself when the city is unknown
-                    val label = group.map { it.city }.filter { it.isNotBlank() }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
+                    val city = group.map { it.city }.filter { it.isNotBlank() }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
                         ?: l.label.ifBlank { group.first().name }
+                    // a second group with the same city name is at a different height: say so
+                    val label = if (groups.count { o -> o !== group && o.any { cityKey(it.city) == cityKey(city) } } > 0 && l.elevation != null)
+                        "$city · ${heightLabel(l.elevation)}" else city
                     lookup(l, d)?.let { w -> Spot(label, w.copy(place = label), group.map { it.name }, group.map { it.id }) }
                 }
             }
@@ -278,38 +294,82 @@ object Weather {
 
     private fun fetch(l: DayLocation, from: LocalDate, end: LocalDate): Map<LocalDate, DayWeather> {
         fetchOverride?.let { return it(l, from, end) }
-        val cacheKey = "${(l.lat * 10).roundToInt()},${(l.lon * 10).roundToInt()}-$from-$end"
-        weatherCache[cacheKey]?.let { (at, m) -> if (System.currentTimeMillis() - at < 3 * 3600_000L) return m }
+        val cacheKey = "${(l.lat * 10).roundToInt()},${(l.lon * 10).roundToInt()},${l.elevation?.roundToInt()}-$from-$end"
+        weatherCache[cacheKey]?.let { (at, m) -> if (System.currentTimeMillis() - at < CACHE_MS) return m }
+        val height = l.elevation?.let { "&elevation=${it.roundToInt()}" } ?: ""
         val result = mutableMapOf<LocalDate, DayWeather>()
         val forecastEnd = LocalDate.now().plusDays(15)
         if (!from.isAfter(forecastEnd)) {
-            daily("https://api.open-meteo.com/v1/forecast?latitude=${l.lat}&longitude=${l.lon}&timezone=auto" +
-                "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&start_date=$from&end_date=${minOf(end, forecastEnd)}", false)
+            daily("https://api.open-meteo.com/v1/forecast?latitude=${l.lat}&longitude=${l.lon}&timezone=auto$height" +
+                "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max" +
+                "&hourly=weather_code,precipitation_probability&start_date=$from&end_date=${minOf(end, forecastEnd)}", false)
                 .forEach { result[it.date] = it }
         }
         val rest = generateSequence(from) { it.plusDays(1) }.takeWhile { !it.isAfter(end) }.filter { it !in result }.toList()
         if (rest.isNotEmpty()) {
-            daily("https://archive-api.open-meteo.com/v1/archive?latitude=${l.lat}&longitude=${l.lon}&timezone=auto" +
-                "&daily=weather_code,temperature_2m_max,temperature_2m_min&start_date=${rest.first().minusYears(1)}&end_date=${rest.last().minusYears(1)}", true)
+            daily("https://archive-api.open-meteo.com/v1/archive?latitude=${l.lat}&longitude=${l.lon}&timezone=auto$height" +
+                "&daily=weather_code,temperature_2m_max,temperature_2m_min&hourly=weather_code&start_date=${rest.first().minusYears(1)}&end_date=${rest.last().minusYears(1)}", true)
                 .forEach { w -> val d = w.date.plusYears(1); if (d in rest) result[d] = w.copy(date = d) }
         }
         weatherCache[cacheKey] = System.currentTimeMillis() to result
         return result
     }
 
+    /** Forecasts are refreshed at least every hour. */
+    private const val CACHE_MS = 3600_000L
+
     private fun daily(url: String, typical: Boolean): List<DayWeather> {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply { connectTimeout = 10_000; readTimeout = 10_000; setRequestProperty("User-Agent", "Wanderlust-Android") }
         try {
-            val d = JSONObject(conn.inputStream.bufferedReader().readText()).getJSONObject("daily")
-            val days = d.getJSONArray("time")
-            val codes = d.getJSONArray("weather_code"); val max = d.getJSONArray("temperature_2m_max"); val min = d.getJSONArray("temperature_2m_min")
-            val rain = d.optJSONArray("precipitation_probability_max")
-            return (0 until days.length()).mapNotNull { i ->
-                if (max.isNull(i) || min.isNull(i)) return@mapNotNull null
-                DayWeather(LocalDate.parse(days.getString(i)), codes.optInt(i, 0), max.getDouble(i), min.getDouble(i),
-                    rain?.takeIf { !it.isNull(i) }?.getInt(i), typical)
-            }
+            val json = JSONObject(conn.inputStream.bufferedReader().readText())
+            return parse(json, typical)
         } finally { conn.disconnect() }
+    }
+
+    /** Turns an Open-Meteo answer into one entry per day; the hourly data decides the icon and rain chance. */
+    internal fun parse(json: JSONObject, typical: Boolean): List<DayWeather> {
+        val d = json.getJSONObject("daily")
+        val days = d.getJSONArray("time")
+        val codes = d.getJSONArray("weather_code"); val max = d.getJSONArray("temperature_2m_max"); val min = d.getJSONArray("temperature_2m_min")
+        val rain = d.optJSONArray("precipitation_probability_max")
+        // hourly → per date: daytime (08:00–19:59 local) codes and rain chances
+        val hourlyCodes = mutableMapOf<LocalDate, MutableList<Int>>()
+        val hourlyRain = mutableMapOf<LocalDate, MutableList<Int>>()
+        json.optJSONObject("hourly")?.let { h ->
+            val times = h.getJSONArray("time"); val hc = h.optJSONArray("weather_code"); val hp = h.optJSONArray("precipitation_probability")
+            for (i in 0 until times.length()) {
+                val t = java.time.LocalDateTime.parse(times.getString(i))
+                if (t.hour !in DAY_HOURS) continue
+                if (hc != null && !hc.isNull(i)) hourlyCodes.getOrPut(t.toLocalDate()) { mutableListOf() } += hc.getInt(i)
+                if (hp != null && !hp.isNull(i)) hourlyRain.getOrPut(t.toLocalDate()) { mutableListOf() } += hp.getInt(i)
+            }
+        }
+        return (0 until days.length()).mapNotNull { i ->
+            if (max.isNull(i) || min.isNull(i)) return@mapNotNull null
+            val date = LocalDate.parse(days.getString(i))
+            val code = hourlyCodes[date]?.let { mainCode(it) } ?: codes.optInt(i, 0)
+            val chance = hourlyRain[date]?.takeIf { it.isNotEmpty() }?.average()?.roundToInt()
+                ?: rain?.takeIf { !it.isNull(i) }?.getInt(i)
+            DayWeather(date, code, max.getDouble(i), min.getDouble(i), chance, typical)
+        }
+    }
+
+    /** Daytime hours used for the day's icon and rain chance (8 am to 8 pm). */
+    internal val DAY_HOURS = 8..19
+
+    /**
+     * The main weather of the day from its daytime hourly codes, rather than Open-Meteo's daily code (the worst
+     * hour of the day, so one shower turned a sunny day into 🌧️). Rain, snow, storms or fog count when they
+     * last at least 3 daytime hours; otherwise the most common sky (ties → the cloudier one).
+     */
+    internal fun mainCode(hours: List<Int>): Int {
+        if (hours.isEmpty()) return 0
+        fun severity(c: Int) = when (c) { in 95..99 -> 7; in 71..77, 85, 86 -> 6; in 61..67, in 80..82 -> 5; in 51..57 -> 4; 45, 48 -> 3; else -> 0 }
+        val wet = hours.filter { severity(it) > 0 }.groupBy { severity(it) }
+            .filterValues { it.size >= 3 }.maxByOrNull { it.key }?.value
+        if (wet != null) return wet.groupingBy { it }.eachCount().maxWith(compareBy<Map.Entry<Int, Int>> { it.value }.thenBy { it.key }).key
+        val sky = hours.filter { severity(it) == 0 }.ifEmpty { hours }
+        return sky.groupingBy { it }.eachCount().maxWith(compareBy<Map.Entry<Int, Int>> { it.value }.thenBy { it.key }).key
     }
 
     /** WMO weather interpretation codes. */
@@ -321,6 +381,44 @@ object Weather {
     fun label(code: Int) = when (code) {
         0 -> "Clear"; 1 -> "Mostly clear"; 2 -> "Partly cloudy"; 3 -> "Cloudy"; 45, 48 -> "Fog"
         in 51..57 -> "Drizzle"; in 61..67 -> "Rain"; in 80..82 -> "Showers"; in 71..77, 85, 86 -> "Snow"; in 95..99 -> "Thunderstorms"; else -> ""
+    }
+}
+
+/**
+ * Heights of points from Open-Meteo's elevation service (90 m terrain model), cached on the phone. Used so the
+ * forecast is for the place's real height and so points at very different heights aren't merged.
+ */
+internal object Elevation {
+    /** Test hook: replaces the elevation service. */
+    @Volatile var testOverride: ((List<DayLocation>) -> Map<String, Double>)? = null
+
+    fun key(l: DayLocation) = "%.3f,%.3f".format(Locale.ROOT, l.lat, l.lon)
+
+    fun similar(a: DayLocation, b: DayLocation): Boolean {
+        val ea = a.elevation ?: return true; val eb = b.elevation ?: return true
+        return kotlin.math.abs(ea - eb) <= MAX_ELEVATION_GAP_M
+    }
+
+    fun lookup(context: Context, points: Collection<DayLocation>): Map<String, Double> {
+        val wanted = points.filter { it.elevation == null }.distinctBy(::key)
+        if (wanted.isEmpty()) return emptyMap()
+        testOverride?.let { return it(wanted) }
+        if (Weather.fetchOverride != null) return emptyMap() // tests with fake forecasts don't go online
+        val prefs = context.getSharedPreferences("wanderlust_elevation", Context.MODE_PRIVATE)
+        val out = mutableMapOf<String, Double>()
+        val missing = wanted.filter { l -> prefs.getFloat(key(l), Float.NaN).takeIf { !it.isNaN() }?.let { out[key(l)] = it.toDouble() } == null }
+        missing.chunked(100).forEach { batch ->
+            runCatching {
+                val url = "https://api.open-meteo.com/v1/elevation?latitude=" + batch.joinToString(",") { "%.4f".format(Locale.ROOT, it.lat) } +
+                    "&longitude=" + batch.joinToString(",") { "%.4f".format(Locale.ROOT, it.lon) }
+                val conn = (URL(url).openConnection() as HttpURLConnection).apply { connectTimeout = 10_000; readTimeout = 10_000; setRequestProperty("User-Agent", "Wanderlust-Android") }
+                val arr = try { JSONObject(conn.inputStream.bufferedReader().readText()).getJSONArray("elevation") } finally { conn.disconnect() }
+                val edit = prefs.edit()
+                batch.forEachIndexed { i, l -> if (i < arr.length() && !arr.isNull(i)) { val e = arr.getDouble(i); out[key(l)] = e; edit.putFloat(key(l), e.toFloat()) } }
+                edit.apply()
+            } // offline: no heights; the forecast service then uses its own terrain model at the point
+        }
+        return out
     }
 }
 

@@ -12,6 +12,7 @@ import com.wanderlust.app.domain.TimelineEvent
 import com.wanderlust.app.places.PlacePhotos
 import com.wanderlust.app.weather.GeoCache
 import com.wanderlust.app.weather.Weather
+import com.wanderlust.app.weather.Elevation
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -211,5 +212,52 @@ class OneWeatherPerCityTest {
             // the per-day chips still agree with the city forecast on the days you're there
             assertEquals(cities[1].days[3].maxC, w.spotsOn(start.plusDays(3)).single().weather.maxC, 0.0)
         } finally { Weather.fetchOverride = null }
+    }
+
+    @Test fun iconIsTheMainWeatherNotTheWorstHour() {
+        // sunny day with a 2-hour shower: sunny, not 🌧️
+        assertEquals(0, Weather.mainCode(List(8) { 0 } + listOf(61, 61) + listOf(2, 2)))
+        // a properly wet afternoon: rain
+        assertEquals(61, Weather.mainCode(List(5) { 3 } + List(4) { 61 } + List(3) { 0 }))
+        // one thunderstorm hour doesn't beat 3 hours of showers
+        assertEquals(80, Weather.mainCode(listOf(80, 80, 80, 95) + List(8) { 2 }))
+        // ties go to the cloudier sky
+        assertEquals(3, Weather.mainCode(List(6) { 1 } + List(6) { 3 }))
+    }
+
+    @Test fun rainChanceIsTheDaytimeAverage() {
+        val hours = (0..23).map { "\"2026-12-22T%02d:00\"".format(it) }
+        // 90% only from 14:00 to 15:59, 0% otherwise; the worst hour is a shower
+        val probs = (0..23).map { if (it in 14..15) 90 else 0 }
+        val codes = (0..23).map { if (it in 14..15) 61 else 1 }
+        val json = org.json.JSONObject("""{"daily":{"time":["2026-12-22"],"weather_code":[61],"temperature_2m_max":[24.0],"temperature_2m_min":[18.0],
+            "precipitation_probability_max":[90]},"hourly":{"time":$hours,"weather_code":$codes,"precipitation_probability":$probs}}""")
+        val d = Weather.parse(json, typical = false).single()
+        assertEquals(1, d.code)
+        assertEquals(15, d.rainChance) // 180 / 12 daytime hours, not the 90% peak
+    }
+
+    @Test fun mountainStopsGetTheirOwnForecast() = runBlocking {
+        val start = LocalDate.now().plusDays(1)
+        val trip = Trip(id = 1, name = "Taiwan", destination = "Taiwan", startDate = start, endDate = start.plusDays(1))
+        // same township name, ~8 km apart, 1,900 m apart in height
+        val places = listOf(
+            Place(id = 1, tripId = 1, name = "Fenqihu", city = "Alishan", latitude = 23.5050, longitude = 120.6950, visitAt = start.atTime(10, 0)),
+            Place(id = 2, tripId = 1, name = "Alishan Forest", city = "Alishan", latitude = 23.5100, longitude = 120.8050, visitAt = start.plusDays(1).atTime(9, 0)),
+        )
+        val asked = mutableListOf<Double?>()
+        Elevation.testOverride = { pts -> pts.associate { Elevation.key(it) to if (it.lon > 120.75) 2200.0 else 1400.0 } }
+        Weather.fetchOverride = { l, from, until ->
+            synchronized(asked) { asked += l.elevation }
+            generateSequence(from) { it.plusDays(1) }.takeWhile { !it.isAfter(until) }
+                .associateWith { d -> com.wanderlust.app.weather.DayWeather(d, 1, 30 - (l.elevation ?: 0.0) / 150, 10.0, 10, false) }
+        }
+        try {
+            val w = Weather.forTrip(ctx, TripFull(trip, places = places))
+            assertTrue("forecast asked for each height", asked.containsAll(listOf(1400.0, 2200.0)))
+            assertTrue("the forest is colder", w.places.getValue(2).maxC < w.places.getValue(1).maxC)
+            val cities = w.cityForecasts()
+            assertEquals(listOf("Alishan", "Alishan · 2,200 m"), cities.map { it.label })
+        } finally { Weather.fetchOverride = null; Elevation.testOverride = null }
     }
 }
