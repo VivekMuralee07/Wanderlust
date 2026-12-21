@@ -226,7 +226,13 @@ class ScreenshotTest {
                     com.wanderlust.app.weather.Spot("Arashiyama", w.copy(code = 61, maxC = 11.0, minC = 5.0, rainChance = 70), listOf("Bamboo Grove")))
                     .take(if (d.dayOfMonth % 2 == 0) 2 else 1)
             }
-            com.wanderlust.app.weather.TripWeather(days, full.places.associate { p -> p.id to days.getValue(p.visitAt!!.toLocalDate()).copy(code = 0, maxC = 14.0) }, spots)
+            val tripDays = days.filterKeys { !it.isBefore(start) }.values.sortedBy { it.date }
+            val cities = listOf(
+                com.wanderlust.app.weather.CityForecast("Kyoto", tripDays, spots.filter { (d, l) -> !d.isBefore(start) && l.any { it.label == "Kyoto" } }.keys, listOf("Fushimi Inari", "Kinkaku-ji")),
+                com.wanderlust.app.weather.CityForecast("Arashiyama", tripDays.mapIndexed { i, w -> w.copy(code = listOf(61, 3, 2, 80, 1, 61, 3)[i], maxC = w.maxC - 2, minC = w.minC - 1, rainChance = listOf(70, 30, 10, 60, 5, 80, 20)[i]) },
+                    spots.filter { (d, l) -> !d.isBefore(start) && l.any { it.label == "Arashiyama" } }.keys, listOf("Bamboo Grove")),
+            )
+            com.wanderlust.app.weather.TripWeather(days, full.places.associate { p -> p.id to days.getValue(p.visitAt!!.toLocalDate()).copy(code = 0, maxC = 14.0) }, spots, cities)
         }
     }
 
@@ -265,7 +271,12 @@ class ScreenshotTest {
 
     @Test fun overviewWeather() {
         fakeWeather()
-        try { render("11_overview_weather") { TripDetailScreen(rememberNavController(), kyoto) } }
+        try {
+            render("11_tmp") { TripDetailScreen(rememberNavController(), kyoto) }
+            compose.onAllNodes(androidx.compose.ui.test.hasScrollToIndexAction())[0].performTouchInput { swipeUp(startY = bottom * 0.85f, endY = bottom * 0.3f, durationMillis = 600) }
+            settle()
+            compose.onRoot().captureRoboImage("build/screenshots/11_overview_weather.png")
+        }
         finally { com.wanderlust.app.weather.Weather.testOverride = null }
     }
 

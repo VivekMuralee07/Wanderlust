@@ -40,12 +40,33 @@ data class Spot(val label: String, val weather: DayWeather, val places: List<Str
  * Weather for the trip: [days] = the main location each day, [places] = each planned place on its day,
  * [spots] = every distinct location you visit each day (places in the same city share one spot).
  */
+/**
+ * The forecast for one city on every date of the trip (e.g. Kaohsiung, Dec 22–28), not only the days you're
+ * there. [visiting] = the dates the itinerary puts you in this city; [places] = what you'll see there.
+ */
+data class CityForecast(
+    val label: String,
+    val days: List<DayWeather>,
+    val visiting: Set<LocalDate> = emptySet(),
+    val places: List<String> = emptyList(),
+)
+
 data class TripWeather(
     val days: Map<LocalDate, DayWeather> = emptyMap(),
     val places: Map<Long, DayWeather> = emptyMap(),
     val spots: Map<LocalDate, List<Spot>> = emptyMap(),
+    val cities: List<CityForecast> = emptyList(),
 ) {
-    fun isEmpty() = days.isEmpty() && spots.isEmpty()
+    fun isEmpty() = days.isEmpty() && spots.isEmpty() && cities.isEmpty()
+
+    /** Every city on the trip with its forecast. Without a full download (tests, old data), it is built from the spots. */
+    fun cityForecasts(): List<CityForecast> = cities.ifEmpty {
+        val dates = (spots.keys + days.keys).sorted()
+        dates.flatMap { d -> spotsOn(d).map { d to it } }.groupBy { Weather.cityKey(it.second.label) }.map { (_, list) ->
+            CityForecast(list.first().second.label, list.map { it.second.weather }.distinctBy { it.date }.sortedBy { it.date },
+                list.map { it.first }.toSet(), list.flatMap { it.second.places }.distinct())
+        }
+    }
     /** The spots for [date], falling back to the day's main location. */
     fun spotsOn(date: LocalDate): List<Spot> = spots[date]?.takeIf { it.isNotEmpty() }
         ?: days[date]?.let { listOf(Spot(it.place, it)) } ?: emptyList()
@@ -109,6 +130,7 @@ object Weather {
         val lookup: (DayLocation, LocalDate) -> DayWeather? = { l, d -> series[key(l)]?.get(d) }
 
         val spots = buildSpots(full, dates, placeLocs, days, lookup)
+        val cities = buildCities(full, dates, placeLocs, days, spots) { l -> series[key(l)].orEmpty() }
         // a place's badge shows its spot's weather; the day's headline is the spot for that day's main city
         val placeWeather = spots.values.flatten().flatMap { s -> s.placeIds.map { it to s.weather } }.toMap()
         TripWeather(
@@ -120,7 +142,48 @@ object Weather {
                 (placeWeather[id] ?: lookup(l, full.places.first { it.id == id }.visitAt!!.toLocalDate())?.copy(place = l.label))?.let { id to it }
             }.toMap(),
             spots = spots,
+            cities = cities,
         )
+    }
+
+    /**
+     * One forecast per city on the trip, covering every trip date. Cities are in the order you first visit them;
+     * places in the same city (or within ~15 km of each other with no city) share one entry.
+     */
+    internal fun buildCities(
+        full: TripFull,
+        dates: List<LocalDate>,
+        placeLocs: Map<Long, DayLocation>,
+        dayLocations: Map<LocalDate, DayLocation>,
+        spots: Map<LocalDate, List<Spot>>,
+        series: (DayLocation) -> Map<LocalDate, DayWeather>,
+    ): List<CityForecast> {
+        class City(val label: String, val loc: DayLocation) { val visiting = sortedSetOf<LocalDate>(); val places = linkedSetOf<String>(); val names = mutableListOf<String>(); val dayNames = mutableListOf<String>() }
+        val cities = mutableListOf<City>()
+        fun cityFor(label: String, l: DayLocation): City {
+            val k = cityKey(label)
+            return cities.firstOrNull { k.isNotBlank() && cityKey(it.label) == k && distanceKm(it.loc, l) <= 30 }
+                ?: cities.firstOrNull { k.isBlank() && distanceKm(it.loc, l) < 15 }
+                ?: City(label, l).also { cities += it }
+        }
+        for (d in dates) {
+            val todays = full.places.filter { it.visitAt?.toLocalDate() == d && it.id in placeLocs }.sortedBy { it.visitAt }
+            if (todays.isEmpty()) {
+                dayLocations[d]?.let { l -> cityFor(l.label, l).apply { visiting += d; dayNames += l.label } }
+            } else todays.forEach { p ->
+                val l = placeLocs.getValue(p.id)
+                val label = p.city.ifBlank { l.label.ifBlank { p.name } }
+                cityFor(label, l).apply { visiting += d; places += p.name; names += label }
+            }
+        }
+        return cities.sortedBy { it.visiting.firstOrNull() }.mapNotNull { c ->
+            // the spelling your places use most often; on a tie the shortest ("Kaohsiung" rather than "Kaohsiung City")
+            val label = c.names.ifEmpty { c.dayNames }.filter { it.isNotBlank() }.groupingBy { it }.eachCount().entries
+                .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key.length }).firstOrNull()?.key ?: c.label
+            val all = series(c.loc)
+            val days = dates.mapNotNull { d -> all[d]?.copy(place = label) }
+            if (days.isEmpty()) null else CityForecast(label, days, c.visiting.toSet(), c.places.toList())
+        }
     }
 
     /** "Kaohsiung City", "kaohsiung", "Kaohsiung" → one key per city ("高雄市" → "高雄"), so variants share a spot. */

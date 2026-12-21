@@ -180,4 +180,36 @@ class OneWeatherPerCityTest {
             assertEquals(Weather.cityKey("Kaohsiung City"), Weather.cityKey("kaohsiung"))
         } finally { Weather.fetchOverride = null }
     }
+
+    @Test fun everyCityGetsTheWholeTripForecast() = runBlocking {
+        val start = LocalDate.now().plusDays(1)
+        val end = start.plusDays(6)
+        val trip = Trip(id = 1, name = "Taiwan", destination = "Taiwan", startDate = start, endDate = end)
+        val places = listOf(
+            Place(id = 1, tripId = 1, name = "Pier-2 Art Center", city = "Kaohsiung", latitude = 22.6203, longitude = 120.2819, visitAt = start.atTime(10, 0)),
+            Place(id = 2, tripId = 1, name = "Lotus Pond", city = "Kaohsiung City", latitude = 22.6817, longitude = 120.2943, visitAt = start.plusDays(1).atTime(10, 0)),
+            Place(id = 3, tripId = 1, name = "Alishan Forest", city = "Alishan", latitude = 23.5100, longitude = 120.8050, visitAt = start.plusDays(3).atTime(9, 0)),
+            Place(id = 4, tripId = 1, name = "Taipei 101", city = "Taipei", latitude = 25.0340, longitude = 121.5645, visitAt = start.plusDays(5).atTime(11, 0)),
+        )
+        Weather.fetchOverride = { l, from, until ->
+            generateSequence(from) { it.plusDays(1) }.takeWhile { !it.isAfter(until) }
+                .associateWith { d -> com.wanderlust.app.weather.DayWeather(d, 1, 30 - (l.lat - 22) * 5, 15.0, 10, false) }
+        }
+        try {
+            val w = Weather.forTrip(ctx, TripFull(trip, places = places))
+            val cities = w.cityForecasts()
+            assertEquals(listOf("Kaohsiung", "Alishan", "Taipei"), cities.map { it.label })
+            val dates = generateSequence(start) { it.plusDays(1) }.takeWhile { !it.isAfter(end) }.toList()
+            cities.forEach { c -> assertEquals("${c.label} covers every trip date", dates, c.days.map { it.date }) }
+            // a day with nothing planned counts as staying where you were the day before
+            assertEquals(setOf(start, start.plusDays(1), start.plusDays(2)), cities[0].visiting)
+            assertEquals(listOf("Pier-2 Art Center", "Lotus Pond"), cities[0].places)
+            assertEquals(setOf(start.plusDays(3), start.plusDays(4)), cities[1].visiting)
+            // Alishan's numbers are Alishan's, not Kaohsiung's, on every date
+            assertEquals(cities[1].days.first().maxC, cities[1].days.last().maxC, 0.0)
+            assertTrue(cities[1].days.first().maxC < cities[0].days.first().maxC)
+            // the per-day chips still agree with the city forecast on the days you're there
+            assertEquals(cities[1].days[3].maxC, w.spotsOn(start.plusDays(3)).single().weather.maxC, 0.0)
+        } finally { Weather.fetchOverride = null }
+    }
 }
