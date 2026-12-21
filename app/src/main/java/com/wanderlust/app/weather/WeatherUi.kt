@@ -102,7 +102,7 @@ fun CityForecastSection(weather: TripWeather, modifier: Modifier = Modifier) {
     Column(modifier.padding(bottom = 14.dp)) {
         SmallLabel("Weather forecast · $range", Modifier.padding(start = 20.dp, bottom = 6.dp))
         cities.forEach { c -> CityForecastCard(c, Modifier.padding(horizontal = 20.dp, vertical = 5.dp)) }
-        Text(listOfNotNull("Highlighted: the days you’re there",
+        Text(listOfNotNull("Highlighted: the days you’re there", "💧 average chance of rain 8 am–8 pm",
             "“typical” = same dates last year (beyond the 16-day forecast)".takeIf { anyTypical }, "Data: Open-Meteo.com").joinToString(" · "),
             fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp))
     }
